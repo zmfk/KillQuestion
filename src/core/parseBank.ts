@@ -518,6 +518,28 @@ function inferBlock(no: number, page: number, lines: string[]): ParsedQuestion {
   return parseShort(no, page, lines);
 }
 
+/**
+ * 守卫：这份文本其实是题库，不是划重点。
+ *
+ * 划重点是一行一条考点，不会出现「正确答案：」和成排的 ABCD 选项。
+ * 出现了就说明拖进来的是题库——哪怕解析器没认出来，也别让它被当成考点清单去重标。
+ */
+export function looksLikeBankText(raw: string): boolean {
+  let answerLines = 0;
+  let optionLines = 0;
+  for (const row of loadRows(raw)) {
+    const s = row.text;
+    if (/^(?:答|答案|正确答案)\s*[：:]/.test(s)) {
+      answerLines += 1;
+      if (answerLines >= 2) return true;
+    } else if (OPTION.test(s)) {
+      optionLines += 1;
+      if (optionLines >= 12) return true;
+    }
+  }
+  return false;
+}
+
 export function parseBankText(raw: string): ParseResult {
   const rows = loadRows(raw);
   const sections = findSections(rows);

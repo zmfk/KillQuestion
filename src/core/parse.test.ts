@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseBankText, toBankQuestions } from './parseBank';
+import { looksLikeBankText, parseBankText, toBankQuestions } from './parseBank';
 import { parseTopicsText } from './parseTopics';
 import { matchTopics, termsOf } from './matchTopics';
 import { buildBank } from './buildBank';
@@ -405,6 +405,32 @@ describe('连小节标题都没有的题库', () => {
   it('递给我们的话题文本仍然不算题库', () => {
     const result = parseBankText('这里没有任何小标题');
     expect(result.questions).toHaveLength(0);
+  });
+});
+
+describe('looksLikeBankText 守卫', () => {
+  const BANK = [
+    '1．示例问题甲（　）。',
+    'A. 甲',
+    'B. 乙',
+    'C. 丙',
+    'D. 丁',
+    '正确答案：B',
+    '2．示例问题乙（　）。',
+    'A. 甲',
+    'B. 乙',
+    'C. 丙',
+    'D. 丁',
+    '正确答案：C',
+  ].join('\n');
+  const TOPICS = ['一、示例分组', '示例考点甲', '示例考点乙', '1. 示例考点丙'].join('\n');
+
+  it('题库文本会被认出来，不能当划重点重标', () => {
+    expect(looksLikeBankText(BANK)).toBe(true);
+  });
+
+  it('一行一条考点的划重点不会被误伤', () => {
+    expect(looksLikeBankText(TOPICS)).toBe(false);
   });
 });
 

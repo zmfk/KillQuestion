@@ -4,7 +4,7 @@ import { AI_PROMPT, AI_STEPS, AI_WARNINGS, promptStats } from '../core/aiPrompt'
 import { buildBank } from '../core/buildBank';
 import type { BuildOptions, BuildResult } from '../core/buildBank';
 import { extractText, fileKind } from '../core/extract';
-import { parseBankText } from '../core/parseBank';
+import { parseBankText, looksLikeBankText } from '../core/parseBank';
 import { parseTopicsText } from '../core/parseTopics';
 import { validateBank } from '../data/bank';
 import type { BankIndex } from '../data/bank';
@@ -51,6 +51,13 @@ function classifyText(text: string): { kind: SlotKind; note: string } {
   if (bank.sections.length > 0 && bank.questions.length > 0) {
     return { kind: 'bank', note: `${bank.questions.length} 题 · ${bank.sections.join(' / ')}` };
   }
+  // 题库解析失败时最容易犯的错：把整份题库当成划重点，把题干选项全挂成「考点」
+  if (looksLikeBankText(text)) {
+    return {
+      kind: 'unknown',
+      note: '这看起来是题库（有「正确答案：」这类答案行），但题目没解析出来，不能当划重点用',
+    };
+  }
   const topics = parseTopicsText(text);
   if (topics.topics.length >= 3) {
     return { kind: 'topics', note: `${topics.topics.length} 个考点 · ${topics.sections.length} 组` };
@@ -88,9 +95,12 @@ function classifyJson(text: string): { kind: SlotKind; note: string; data?: Bank
 function derive(
   slots: Slot[],
   existing: BankIndex | null,
+  name: string,
 ): { built?: BuildResult; error?: string } {
   const bankSlot = slots.find((s) => s.kind === 'bank');
   const topicsSlot = slots.find((s) => s.kind === 'topics');
+  /** 题库名：优先用输入框里填的，没填就用文件名 */
+  const titleOf = (fallback: string) => name.trim() || fileTitle(fallback);
   if (!bankSlot && !topicsSlot) {
     if (slots.length > 0) {
       return {
@@ -119,7 +129,7 @@ function derive(
       const wantsRetag = Boolean(topicsSlot);
       const opts = withTopics({
         existingQuestions: bankData.questions,
-        title: fileTitle(bankSlot?.name ?? '题库'),
+        title: titleOf(bankSlot?.name ?? '题库'),
         ...(wantsRetag ? { retag: true } : {}),
       });
       if (!wantsRetag && bankData.topics.length > 0) opts.existingTopics = bankData.topics;
@@ -130,7 +140,7 @@ function derive(
     if (bankSlot?.text) {
       return {
         built: buildBank(
-          withTopics({ bankText: bankSlot.text, title: fileTitle(bankSlot.name) }),
+          withTopics({ bankText: bankSlot.text, title: titleOf(bankSlot.name) }),
         ),
       };
     }
@@ -162,6 +172,7 @@ export function BankImporter({ compact = false }: { compact?: boolean }) {
   const importError = useQuiz((s) => s.importError);
   const fileRef = useRef<HTMLInputElement>(null);
   const [slots, setSlots] = useState<Slot[]>([]);
+  const [bankTitle, setBankTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -184,7 +195,7 @@ export function BankImporter({ compact = false }: { compact?: boolean }) {
     window.setTimeout(() => setCopied(false), 2000);
   };
 
-  const { built, error } = useMemo(() => derive(slots, index), [slots, index]);
+  const { built, error } = useMemo(() => derive(slots, index, bankTitle), [slots, index, bankTitle]);
 
   const takeFiles = async (list: FileList | File[]) => {
     const files = Array.from(list).slice(0, 6);
@@ -292,6 +303,20 @@ export function BankImporter({ compact = false }: { compact?: boolean }) {
           e.target.value = '';
         }}
       />
+
+      {slots.length > 0 && (
+        <label className={styles.titleRow}>
+          <span>题库名称</span>
+          <input
+            className="input"
+            type="text"
+            value={bankTitle}
+            maxLength={40}
+            placeholder="不填就用文件名"
+            onChange={(e) => setBankTitle(e.target.value)}
+          />
+        </label>
+      )}
 
       {slots.length > 0 && (
         <ul className={styles.slots}>

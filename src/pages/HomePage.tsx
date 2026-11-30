@@ -46,6 +46,8 @@ export function HomePage() {
   const total = index.questions.length;
   const keyTotal = index.keyIds.length;
   const topicTotal = index.topics.length;
+  // 题库名跟着导入的题库走，别把某个考试的名字焊死在首页上
+  const bankTitle = index.data.meta?.title?.trim() || '本地题库';
   const resume = session && session.index < session.queue.length ? session : null;
 
   const go = (mode: Parameters<typeof start>[0], opts?: Parameters<typeof start>[1]) => {
@@ -62,7 +64,7 @@ export function HomePage() {
   return (
     <div className={styles.page}>
       <section className={styles.hero}>
-        <p className={styles.eyebrow}>党校结业考试 · 题库</p>
+        <p className={styles.eyebrow}>{bankTitle}</p>
         <h1 className={styles.title}>把整套题库刷穿</h1>
         <p className={styles.lead}>
           全部 {total} 道题：填空、单选、多选、判断、简答、论述。

@@ -24,6 +24,22 @@ export function TopicsPage() {
 
   if (!index) return <ImportPanel />;
 
+  if (index.topics.length === 0) {
+    return (
+      <div className={styles.page}>
+        <header className={styles.head}>
+          <h1>按考点刷</h1>
+          <p className="hint">
+            现在题库里还没有考点。考点来自「划重点」文件（一行一条），或者题库 JSON 自带的 topics。
+          </p>
+          <button type="button" className="btn" onClick={() => navigate('/import')}>
+            去导入划重点
+          </button>
+        </header>
+      </div>
+    );
+  }
+
   const idsOf = (topicIds: string[]) =>
     index.questions.filter((q) => q.topicIds.some((id) => topicIds.includes(id))).map((q) => q.id);
 
