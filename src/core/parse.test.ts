@@ -313,6 +313,101 @@ describe('matchTopics', () => {
   });
 });
 
+describe('没有「一、」序号的题库导出体', () => {
+  // Word / WPS 导出的题库常写成「判断题：」「填空题」「名词解释（五个）」，
+  // 且最前面的选择题根本不带小节标题。
+  const TEXT = [
+    '1．示例概念是指（　　）。',
+    'A. 甲',
+    'B. 乙',
+    'C. 丙',
+    'D. 丁',
+    '正确答案：B',
+    '2．示例概念的第二个问法是（　　）。',
+    'A. 甲',
+    'B. 乙',
+    'C. 丙',
+    'D. 丁',
+    '正确答案：D',
+    '判断题：',
+    '101．示例命题成立。',
+    'A. 对',
+    'B. 错',
+    '正确答案：对',
+    '填空题',
+    '151．示例流程依次是________和________。',
+    '正确答案：(1) 第一步',
+    '名词解释（五个）',
+    '181．示例术语',
+    '正确答案：示例术语是指在示例场景下的示例说法。',
+  ].join('\n');
+  const result = parseBankText(TEXT);
+
+  it('第一个小节标题之前的选择题也能读到', () => {
+    const singles = result.questions.filter((q) => q.type === 'single');
+    expect(singles).toHaveLength(2);
+    expect(singles[0].options?.map((o) => o.key)).toEqual(['A', 'B', 'C', 'D']);
+    expect(singles[0].answer).toEqual(['B']);
+    expect(singles[1].answer).toEqual(['D']);
+  });
+
+  it('「判断题：」这种没序号的标题也当小节，A. 对 / B. 错 不进题干', () => {
+    const judge = result.questions.filter((q) => q.type === 'judge');
+    expect(judge).toHaveLength(1);
+    expect(judge[0].stem).not.toContain('A.');
+    expect(judge[0].stem).not.toContain('B.');
+    expect(judge[0].answer).toEqual(['正确']);
+  });
+
+  it('「填空题」+「正确答案：(1) …」能拆出答案', () => {
+    const fill = result.questions.filter((q) => q.type === 'fill');
+    expect(fill).toHaveLength(1);
+    expect(fill[0].blanks).toBe(2);
+    expect(fill[0].answer).toEqual(['第一步']);
+    expect(fill[0].answerText).toBe('第一步');
+  });
+
+  it('「名词解释（五个）」按简答收，答案进 answerText', () => {
+    const short = result.questions.filter((q) => q.type === 'short');
+    expect(short).toHaveLength(1);
+    expect(short[0].stem).toBe('示例术语');
+    expect(short[0].answerText).toContain('示例场景下的示例说法');
+  });
+
+  it('题型标签按实际识别结果给出来', () => {
+    expect(result.sections).toEqual(['选择题', '判断题', '填空题', '简答题']);
+  });
+});
+
+describe('连小节标题都没有的题库', () => {
+  const PLAIN = [
+    '1．示例概念是指（　　）。',
+    'A. 甲',
+    'B. 乙',
+    'C. 丙',
+    'D. 丁',
+    '正确答案：B',
+    '2．示例命题成立。',
+    'A. 对',
+    'B. 错',
+    '正确答案：错',
+  ].join('\n');
+
+  it('按题号和内容猜题型，不再整份判成「不是题库」', () => {
+    const result = parseBankText(PLAIN);
+    expect(result.questions).toHaveLength(2);
+    expect(result.questions[0].type).toBe('single');
+    expect(result.questions[1].type).toBe('judge');
+    expect(result.questions[1].answer).toEqual(['错误']);
+    expect(result.warnings.join('')).toContain('自动分出');
+  });
+
+  it('递给我们的话题文本仍然不算题库', () => {
+    const result = parseBankText('这里没有任何小标题');
+    expect(result.questions).toHaveLength(0);
+  });
+});
+
 describe('buildBank', () => {
   it('题库 + 划重点一次做完', () => {
     const { data, report } = buildBank({

@@ -32,6 +32,15 @@ const BIG_TITLE = /^[一二三四五六七八九十]+、/;
 
 /** 小节标题：「一、填空题」这种；序号可以是任意汉字序号，题型名按别名认 */
 const SECTION_HEADING = /^[一二三四五六七八九十]+[、.．]\s*(.+)$/;
+/**
+ * 没写序号的题型标题：「判断题：」「填空题」「简答题（五个）」。
+ * 题库导出的 Word 里这种写法比「三、判断题」还常见，一样当小节标题切。
+ */
+const LOOSE_HEADING = /^([^：:（）()]{2,8})\s*[：:]?\s*(?:[（(][^）)]{0,12}[）)])?$/;
+/** 「第三章 软件测试」这类章标题：无标题题库里当分隔线，不进题干 */
+const CHAPTER_HEADING = /^第[一二三四五六七八九十百千零〇\d]+[章节]/;
+/** 「A. 对 / B. 错」式判断题：选项是判断值，不是真正选项 */
+const JUDGE_OPTION = /^[A-H][.、．]\s*(?:对|错|正确|错误|√|×|✓|✗|是|否|[TF])\s*$/i;
 /** 题型别名 → 内部 key。判断题不在这几年的原书里，但别处题库很常见，一起认。 */
 const SECTION_ALIAS: Array<[string, string]> = [
   ['填空题', 'fill'],
@@ -40,12 +49,25 @@ const SECTION_ALIAS: Array<[string, string]> = [
   ['多项选择题', 'choice'],
   ['判断题', 'judge'],
   ['简答题', 'short'],
+  ['名词解释', 'short'],
+  ['问答题', 'short'],
   ['论述题', 'essay'],
 ];
 
 /** 「一、判断题」→ 'judge'；不是已知题型小节就返回 null */
 function sectionKeyOf(text: string): string | null {
   const m = SECTION_HEADING.exec(text.trim());
+  if (!m) return null;
+  const name = m[1].trim();
+  const hit = SECTION_ALIAS.find(([alias]) => alias === name);
+  return hit ? hit[1] : null;
+}
+
+/** 「判断题：」「名词解释（五个）」→ 'judge' / 'short'；正文行不会误命中 */
+function looseSectionKeyOf(text: string): string | null {
+  const s = text.trim().replace(/\s+/g, '');
+  if (!s || s.length > 14) return null;
+  const m = LOOSE_HEADING.exec(s);
   if (!m) return null;
   const name = m[1].trim();
   const hit = SECTION_ALIAS.find(([alias]) => alias === name);
@@ -115,7 +137,7 @@ function findSections(rows: Row[]): Array<{ key: string; start: number }> {
   rows.forEach((row, i) => {
     const s = row.text;
     if (s.includes('....')) return; // 目录行
-    const key = sectionKeyOf(s);
+    const key = sectionKeyOf(s) ?? looseSectionKeyOf(s);
     if (key && !seen.has(key)) {
       seen.add(key);
       hit.push({ key, start: i });
@@ -146,13 +168,41 @@ function joinText(parts: string[]): string {
   return out;
 }
 
+/**
+ * 逐空编号的答案：「(1) 需求分析」「(1) 甲 (2) 乙」——编号即空序。
+ * 没有编号返回 null，走原来「按分号拆」的规则。
+ */
+function splitTaggedAnswers(text: string): string[] | null {
+  const tags = [...text.matchAll(/[（(]\s*(\d{1,2})\s*[)）]/g)];
+  if (tags.length === 0) return null;
+  const segs: string[] = [];
+  tags.forEach((tag, i) => {
+    const start = (tag.index ?? 0) + tag[0].length;
+    const end = i + 1 < tags.length ? (tags[i + 1].index ?? text.length) : text.length;
+    const piece = text
+      .slice(start, end)
+      .replace(/^[\s：:、]+/, '')
+      .replace(/[；;，,。\s]+$/, '')
+      .trim();
+    if (piece) segs.push(piece);
+  });
+  return segs.length > 0 ? segs : null;
+}
+
 /** 以答案行作题末锚点切块：只有当前题已出现过答案行，下一个「数字.」才算新题 */
-function splitBlocks(rows: Row[], start: number, end: number, ansRe: RegExp) {
+function splitBlocks(rows: Row[], start: number, end: number, ansRe: RegExp, looseCut = false) {
   const blocks: Array<{ no: number; page: number; lines: string[] }> = [];
   let cur: { no: number; page: number; lines: string[] } | null = null;
   let inAnswer = false;
   for (const row of rows.slice(start, end)) {
     const s = row.text;
+    // 没序号的小节标题、章标题：结束当前题，且不并进任何题面
+    if (looseSectionKeyOf(s) || CHAPTER_HEADING.test(s)) {
+      if (cur && cur.no !== 0) blocks.push(cur);
+      cur = null;
+      inAnswer = false;
+      continue;
+    }
     if (ansRe.test(s)) {
       inAnswer = true;
       cur?.lines.push(s);
@@ -162,7 +212,10 @@ function splitBlocks(rows: Row[], start: number, end: number, ansRe: RegExp) {
     if (m && !OPTION.test(s)) {
       const no = Number(m[1]);
       const sequential = cur !== null && cur.no !== 0 && no === cur.no + 1;
-      if (inAnswer || cur === null || cur.no === 0 || sequential) {
+      // 填空 / 简答常有「题在、答案留空」的写法（速记、名词解释），没有答案锚点可依，
+      // 这时只要题号变了就当作新题，否则几十条会被并成一道。
+      const jumped = looseCut && cur !== null && cur.no !== 0 && no !== cur.no + 1;
+      if (inAnswer || cur === null || cur.no === 0 || sequential || jumped) {
         if (cur && cur.no !== 0) blocks.push(cur);
         cur = { no, page: row.page, lines: [m[2]] };
         inAnswer = false;
@@ -181,16 +234,33 @@ function parseFill(no: number, page: number, lines: string[]): ParsedQuestion {
   const ansLines: string[] = [];
   let inAnswer = false;
   for (const line of lines) {
-    if (!inAnswer && /^答\s*[：:]/.test(line)) {
+    // 答案行两种写法都认：「答：xxx」和题库导出常见的「正确答案：(1) xxx」
+    if (!inAnswer && /^(?:答|正确答案)\s*[：:]/.test(line)) {
       inAnswer = true;
-      ansLines.push(line.replace(/^答\s*[：:]\s*/, ''));
+      ansLines.push(line.replace(/^(?:答|正确答案)\s*[：:]\s*/, ''));
       continue;
     }
     (inAnswer ? ansLines : stemLines).push(line);
   }
   const stem = joinText(stemLines);
   const answerText = joinText(ansLines).replace(/[。；;，]+$/, '');
-  const blanks = (stem.match(/[（(]\s*[）)]/g) ?? []).length;
+  // 空位两种写法：「（　）」和导出体里的「________」
+  const blanks = (stem.match(/[（(]\s*[）)]|_{2,}/g) ?? []).length;
+  // 「(1) 需求分析」这种逐空编号的答案，编号本身就是空序
+  const tagged = splitTaggedAnswers(answerText);
+  if (tagged) {
+    return {
+      type: 'fill',
+      no,
+      page,
+      section: 'fill',
+      sectionLabel: SECTION_LABEL.fill,
+      stem,
+      blanks,
+      answer: tagged,
+      answerText: tagged.join('；'),
+    };
+  }
   let parts = answerText
     .split(/[；;]/)
     .map((x) => x.trim())
@@ -273,9 +343,9 @@ function parseShort(no: number, page: number, lines: string[]): ParsedQuestion {
   let ansLines: string[] = [];
   let inAnswer = false;
   for (const line of lines) {
-    if (!inAnswer && /^答\s*[：:]/.test(line)) {
+    if (!inAnswer && /^(?:答|正确答案)\s*[：:]/.test(line)) {
       inAnswer = true;
-      ansLines.push(line.replace(/^答\s*[：:]\s*/, ''));
+      ansLines.push(line.replace(/^(?:答|正确答案)\s*[：:]\s*/, ''));
       continue;
     }
     (inAnswer ? ansLines : stemLines).push(line);
@@ -312,6 +382,8 @@ function parseJudge(no: number, page: number, lines: string[]): ParsedQuestion {
       rawAnswer = m[1].trim();
       continue;
     }
+    // 有些题库把判断题写成选项形式（A. 对 / B. 错），这两行不是题干
+    if (!inAnswer && JUDGE_OPTION.test(line.trim())) continue;
     if (!inAnswer) stemLines.push(line);
   }
   const stem = joinText(stemLines);
@@ -397,11 +469,60 @@ function parseEssaySection(rows: Row[], start: number, end: number): ParsedQuest
   }));
 }
 
+/**
+ * 整份文件连一个题型小节标题都没有时（题库导出体常见）：
+ * 按题号切块，再按块内容猜题型——有 ABCD 选项就是选择，选项只有对/错就是判断，
+ * 题干带空位就是填空，其余算简答。
+ */
+function parseUntitled(rows: Row[]): { questions: ParsedQuestion[]; labels: string[] } {
+  const blocks: Array<{ no: number; page: number; lines: string[] }> = [];
+  let cur: { no: number; page: number; lines: string[] } | null = null;
+
+  for (const row of rows) {
+    const s = row.text;
+    if (s.includes('....')) continue; // 目录行
+    // 没序号的小节标题、章标题：只当分隔线，不并进题干
+    if (looseSectionKeyOf(s) || CHAPTER_HEADING.test(s)) {
+      cur = null;
+      continue;
+    }
+    const m = QNUM.exec(s);
+    if (m && !OPTION.test(s)) {
+      if (cur) blocks.push(cur);
+      cur = { no: Number(m[1]), page: row.page, lines: [m[2]] };
+      continue;
+    }
+    if (!cur) continue; // 题号之前的前言、标题之类
+    cur.lines.push(s);
+  }
+  if (cur) blocks.push(cur);
+
+  const questions = blocks.map((b) => inferBlock(b.no, b.page, b.lines));
+  const labels: string[] = [];
+  for (const q of questions) {
+    if (!labels.includes(q.sectionLabel)) labels.push(q.sectionLabel);
+  }
+  return { questions, labels };
+}
+
+/** 单块猜题型：选项 → 选择/判断；空位 → 填空；剩下的按简答处理 */
+function inferBlock(no: number, page: number, lines: string[]): ParsedQuestion {
+  const optionLines = lines.filter((l) => OPTION.test(l.trim()));
+  if (optionLines.length >= 2) {
+    return optionLines.every((l) => JUDGE_OPTION.test(l.trim()))
+      ? parseJudge(no, page, lines)
+      : parseChoice(no, page, lines);
+  }
+  const stem = joinText(lines);
+  if (/_{2,}/.test(stem) || /[（(]\s*[）)]/.test(stem)) return parseFill(no, page, lines);
+  return parseShort(no, page, lines);
+}
+
 export function parseBankText(raw: string): ParseResult {
   const rows = loadRows(raw);
   const sections = findSections(rows);
   const warnings: string[] = [];
-  const questions: ParsedQuestion[] = [];
+  let questions: ParsedQuestion[] = [];
   const counters: Record<QuestionType, number> = {
     fill: 0,
     single: 0,
@@ -412,6 +533,14 @@ export function parseBankText(raw: string): ParseResult {
   };
 
   if (sections.length === 0) {
+    const auto = parseUntitled(rows);
+    if (auto.questions.length > 0) {
+      for (const q of auto.questions) counters[q.type] += 1;
+      warnings.push(
+        `没读到「一、二、」小节标题，已按题号自动分出 ${auto.questions.length} 道题（${auto.labels.join(' / ')}），题型是按内容猜的，导入前扫一眼预览。`,
+      );
+      return { questions: auto.questions, counters, sections: auto.labels, warnings };
+    }
     return {
       questions,
       counters,
@@ -420,6 +549,19 @@ export function parseBankText(raw: string): ParseResult {
         '没找到「一、填空题 / 二、选择题 / 三、判断题 / 四、简答题 / 五、论述题」这类小节标题，这份文件可能不是题库。',
       ],
     };
+  }
+
+  // 第一个小节标题之前的内容：题库导出体经常把选择题放在最前面却不写「一、选择题」
+  const leadLabels: string[] = [];
+  if (sections[0].start > 0) {
+    const lead = parseUntitled(rows.slice(0, sections[0].start));
+    if (lead.questions.length > 0) {
+      for (const q of lead.questions) {
+        questions.push(q);
+        counters[q.type] += 1;
+      }
+      leadLabels.push(...lead.labels);
+    }
   }
 
   sections.forEach((sec, i) => {
@@ -438,8 +580,8 @@ export function parseBankText(raw: string): ParseResult {
         ? /^正确答案\s*[：:]/
         : sec.key === 'judge'
           ? /^(?:答|答案|正确答案)\s*[：:]/
-          : /^答\s*[：:]/;
-    const blocks = splitBlocks(rows, sec.start, end, ansRe);
+          : /^(?:答|正确答案)\s*[：:]/;
+    const blocks = splitBlocks(rows, sec.start, end, ansRe, sec.key === 'fill' || sec.key === 'short');
     let expect = 1;
     for (const block of blocks) {
       if (block.no !== expect) {
@@ -463,7 +605,10 @@ export function parseBankText(raw: string): ParseResult {
     }
   });
 
-  return { questions, counters, sections: sections.map((s) => SECTION_LABEL[s.key]), warnings };
+  const labels = [
+    ...new Set([...leadLabels, ...sections.map((s) => SECTION_LABEL[s.key])]),
+  ];
+  return { questions, counters, sections: labels, warnings };
 }
 
 /** 给题目补上 id / topicIds，长成应用认的样子 */

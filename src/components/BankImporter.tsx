@@ -55,7 +55,7 @@ function classifyText(text: string): { kind: SlotKind; note: string } {
   if (topics.topics.length >= 3) {
     return { kind: 'topics', note: `${topics.topics.length} 个考点 · ${topics.sections.length} 组` };
   }
-  return { kind: 'unknown', note: '既没读到「一、填空题」这类小节，也没读到考点清单' };
+  return { kind: 'unknown', note: '既没读到题号和小节标题，也没读到考点清单' };
 }
 
 /** JSON 类：认题库（questions）也认纯考点表（topics），两种都能和别的文件混着用 */
@@ -95,7 +95,7 @@ function derive(
     if (slots.length > 0) {
       return {
         error:
-          '这几个文件都没认出来。题库要能读到「一、填空题 / 二、选择题 / 三、简答题 / 四、论述题」这类小节；' +
+          '这几个文件都没认出来。题库要能读到题号（「1. 题干」）或「一、填空题 / 二、选择题」这类小节；' +
           '划重点是「一、分组 + 一行一条考点」；JSON 里要有 questions 或 topics。' +
           '扫描版 PDF（整页是图片、选不中文字）读不出来，先用 OCR 转成文字版。',
       };
