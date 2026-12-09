@@ -18,11 +18,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      # 在 GitHub 仓库 Settings -> Secrets and variables -> Actions -> Variables 里配置
-      # 没配置时 VITE_CLOUD_PROVIDER 为空，构建会回退到纯本地模式
-      VITE_CLOUD_PROVIDER: ${{ vars.VITE_CLOUD_PROVIDER }}
-      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      # 优先用仓库 Variables；没配时用下面的公开 publishable 配置兜底，
+      # 保证 GitHub Pages 构建出来就能登录/同步。Secret / service_role 永不入前端。
+      VITE_CLOUD_PROVIDER: ${{ vars.VITE_CLOUD_PROVIDER || 'supabase' }}
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://qyqvofmnavfqppwinvwg.supabase.co' }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_XmZ7m60lGNUWRBKfabQZSg_-evfaPf6' }}
       VITE_LEANCLOUD_APP_ID: ${{ vars.VITE_LEANCLOUD_APP_ID }}
       VITE_LEANCLOUD_APP_KEY: ${{ vars.VITE_LEANCLOUD_APP_KEY }}
       VITE_LEANCLOUD_SERVER_URL: ${{ vars.VITE_LEANCLOUD_SERVER_URL }}

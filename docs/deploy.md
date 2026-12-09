@@ -8,9 +8,11 @@
 
 `.github/workflows/pages.yml` 已经会在 push `main` 时跑测试、构建并发布 Pages。
 
-### 1. 配仓库变量
+### 1. 配仓库变量（可选）
 
-GitHub 仓库 → **Settings → Secrets and variables → Actions → Variables**，新增：
+workflow 已经内置了当前 Supabase 项目的 **publishable** 配置作为兜底，所以不配变量也能直接构建出可登录的 Pages。
+
+如果要换项目或切 LeanCloud，再到 GitHub 仓库 → **Settings → Secrets and variables → Actions → Variables** 覆盖：
 
 | 变量 | 值 |
 |---|---|
@@ -21,7 +23,7 @@ GitHub 仓库 → **Settings → Secrets and variables → Actions → Variables
 | `VITE_LEANCLOUD_APP_KEY` | LeanCloud AppKey |
 | `VITE_LEANCLOUD_SERVER_URL` | LeanCloud ServerURL |
 
-没配时 `VITE_CLOUD_PROVIDER` 为空，构建会回退到纯本地模式，不会报错。
+没配时用内置 Supabase 配置；配了以仓库变量为准。
 
 ### 2. 发布
 
