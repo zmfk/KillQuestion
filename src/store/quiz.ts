@@ -5,7 +5,7 @@ import { buildBackup, mergeProgress, parseBackupText, summarizeProgress } from '
 import type { BackupImportSummary } from '../core/backup';
 import { clampPlan, countsByType, DEFAULT_EXAM_PLAN, normalizePlan } from '../core/examPlan';
 import { autoGrade, hasReferenceAnswer } from '../core/grade';
-import { needsReview } from '../core/review';
+import { backfillLastAnswer, needsReview } from '../core/review';
 import { mulberry32 } from '../core/rng';
 import { freshSeed, shuffle, shuffleChoiceOptions } from '../core/shuffle';
 import { indexBank, validateBank, withKeyOverrides } from '../data/bank';
@@ -342,7 +342,10 @@ export const useQuiz = create<QuizState>((set, get) => {
 
     boot: () => {
       if (get().booted) return;
-      const progress = { ...emptyProgress(), ...(readJson<Progress>(PROGRESS_KEY) ?? {}) };
+      const stored = { ...emptyProgress(), ...(readJson<Progress>(PROGRESS_KEY) ?? {}) };
+      // 老数据只有对错次数：拿没刷完的那一轮结果补上「最近一次」，升级后错题本立刻准
+      const progress = backfillLastAnswer(stored);
+      if (progress !== stored) writeJson(PROGRESS_KEY, progress);
       const examPlan = normalizePlan(readJson<ExamPlan>(PLAN_KEY) ?? DEFAULT_EXAM_PLAN);
       const rawBank = readJson<BankData>(BANK_KEY);
       let index: BankIndex | null = null;

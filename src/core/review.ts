@@ -8,7 +8,7 @@
  * 所以作答时把 `lastCorrect` 记下来，池子只筛 `lastCorrect === false`。
  * 老数据（这个字段还没有的备份）退回累计口径兜底，等下次作答自动补上。
  */
-import type { QuestionRecord } from '../types';
+import type { Progress, QuestionRecord } from '../types';
 
 /** 最近一次的对错；老记录没有 lastCorrect 时按历史次数推断，推断不出来返回 null */
 export function lastAnswerCorrect(record: QuestionRecord): boolean | null {
@@ -28,4 +28,29 @@ export function needsReview(record: QuestionRecord | undefined): boolean {
 /** 已掌握：做过，而且最近一次答对 */
 export function isMastered(record: QuestionRecord | undefined): boolean {
   return record !== undefined && lastAnswerCorrect(record) === true;
+}
+
+/**
+ * 用当前这一轮的结果给老记录补 `lastCorrect`。
+ *
+ * 升级前答的题只留下 right/wrong 两个计数，判断不了「最近一次」；但没刷完（或刚刷完）
+ * 的那一轮把每题的对错都记在 `session.results` 里，正好可以补上，不用等用户再答一遍。
+ * 只补缺字段的记录，而且这轮结果必须不早于记录本身的 `lastAt`，不拿旧结果覆盖新记录。
+ */
+export function backfillLastAnswer(progress: Progress): Progress {
+  const results = progress.session?.results ?? [];
+  if (results.length === 0) return progress;
+
+  let changed = false;
+  const records = { ...progress.records };
+  // 倒着走：同一题在一轮里答过多次时，以最后一次为准
+  for (let i = results.length - 1; i >= 0; i -= 1) {
+    const result = results[i];
+    const record = records[result.questionId];
+    if (!record || typeof record.lastCorrect === 'boolean') continue;
+    if (result.at < record.lastAt) continue;
+    records[result.questionId] = { ...record, lastCorrect: result.correct };
+    changed = true;
+  }
+  return changed ? { ...progress, records } : progress;
 }
