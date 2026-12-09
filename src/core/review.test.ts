@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isMastered, lastAnswerCorrect, needsReview } from './review';
-import type { QuestionRecord } from '../types';
+import { backfillLastAnswer, isMastered, lastAnswerCorrect, needsReview } from './review';
+import type { Progress, QuestionRecord } from '../types';
 
 const rec = (patch: Partial<QuestionRecord>): QuestionRecord => ({
   right: 0,
@@ -8,6 +8,27 @@ const rec = (patch: Partial<QuestionRecord>): QuestionRecord => ({
   lastAt: 1,
   ...patch,
 });
+
+const progress = (patch: Partial<Progress>): Progress => ({
+  records: {},
+  stars: [],
+  keyOverrides: {},
+  session: null,
+  finishedSessions: 0,
+  lastStudyAt: null,
+  ...patch,
+});
+
+const sessionWith = (results: Array<{ questionId: string; correct: boolean; at: number }>) =>
+  ({
+    mode: 'all' as const,
+    label: '练习',
+    queue: results.map((r) => r.questionId),
+    index: 0,
+    results: results.map((r) => ({ ...r, picked: [] })),
+    startedAt: 0,
+    endsAt: null,
+  });
 
 describe('错题本口径', () => {
   it('最近一次做错才算错题，哪怕历史做对过很多次', () => {
@@ -30,5 +51,46 @@ describe('错题本口径', () => {
     expect(lastAnswerCorrect(rec({ right: 2, wrong: 1 }))).toBe(true);
     expect(lastAnswerCorrect(rec({ right: 0, wrong: 0 }))).toBeNull();
     expect(needsReview(rec({ right: 0, wrong: 2 }))).toBe(true);
+  });
+});
+
+describe('用进行中的一轮补老记录', () => {
+  it('这轮答对了，老记录补成已掌握', () => {
+    const before = progress({
+      records: { Q1: { right: 2, wrong: 1, lastAt: 100 } },
+      session: sessionWith([{ questionId: 'Q1', correct: true, at: 100 }]),
+    });
+    const after = backfillLastAnswer(before);
+    expect(after.records.Q1).toMatchObject({ right: 2, wrong: 1, lastAt: 100, lastCorrect: true });
+    expect(needsReview(after.records.Q1)).toBe(false);
+  });
+
+  it('同一题在这一轮答过多次，以最后一次为准', () => {
+    const before = progress({
+      records: { Q1: { right: 0, wrong: 1, lastAt: 120 } },
+      session: sessionWith([
+        { questionId: 'Q1', correct: false, at: 100 },
+        { questionId: 'Q1', correct: true, at: 120 },
+      ]),
+    });
+    expect(backfillLastAnswer(before).records.Q1?.lastCorrect).toBe(true);
+  });
+
+  it('结果比记录还旧就不覆盖，也不动没涉及的记录', () => {
+    const before = progress({
+      records: {
+        Q1: { right: 1, wrong: 0, lastAt: 200 },
+        Q2: { right: 1, wrong: 0, lastAt: 50 },
+      },
+      session: sessionWith([{ questionId: 'Q1', correct: false, at: 100 }]),
+    });
+    const after = backfillLastAnswer(before);
+    expect(after.records.Q1).toBe(before.records.Q1);
+    expect(after).toBe(before);
+  });
+
+  it('没有进行中的一轮就原样返回', () => {
+    const before = progress({ records: { Q1: { right: 0, wrong: 1, lastAt: 1 } } });
+    expect(backfillLastAnswer(before)).toBe(before);
   });
 });
