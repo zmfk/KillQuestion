@@ -127,6 +127,8 @@ function normalizeRecord(raw: unknown): QuestionRecord | null {
     right: Math.max(0, Math.floor(right)),
     wrong: Math.max(0, Math.floor(wrong)),
     lastAt: Number.isFinite(lastAt) ? lastAt : 0,
+    // 老备份没有这个字段：不硬编，读取时由 review.ts 按累计次数兜底
+    ...(typeof raw.lastCorrect === 'boolean' ? { lastCorrect: raw.lastCorrect } : {}),
   };
 }
 
@@ -234,13 +236,21 @@ export function mergeProgress(local: Progress, incoming: Progress): Progress {
   const records: Record<string, QuestionRecord> = { ...local.records };
   for (const [id, add] of Object.entries(incoming.records)) {
     const prev = records[id];
-    records[id] = prev
-      ? {
-          right: prev.right + add.right,
-          wrong: prev.wrong + add.wrong,
-          lastAt: Math.max(prev.lastAt, add.lastAt),
-        }
-      : { ...add };
+    if (!prev) {
+      records[id] = { ...add };
+      continue;
+    }
+    // 次数相加，但「最近一次对错」只能有一个：以作答时间更晚的那边为准，
+    // 否则两台设备一合并，错题本里的题答对了也退不出去（或反过来）。
+    const newer = add.lastAt >= prev.lastAt ? add : prev;
+    const older = newer === add ? prev : add;
+    const lastCorrect = newer.lastCorrect ?? older.lastCorrect;
+    records[id] = {
+      right: prev.right + add.right,
+      wrong: prev.wrong + add.wrong,
+      lastAt: Math.max(prev.lastAt, add.lastAt),
+      ...(lastCorrect === undefined ? {} : { lastCorrect }),
+    };
   }
   return {
     records,

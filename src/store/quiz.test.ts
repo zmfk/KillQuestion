@@ -417,8 +417,15 @@ function missChoice(type: Question['type']): string {
 
 describe('错题重刷（全部 / 重点）', () => {
   const queueOf = () => useQuiz.getState().session?.queue ?? [];
+  const answerRight = (type: Question['type']) => {
+    const q = gotoType(type);
+    for (const key of q.answer ?? []) useQuiz.getState().togglePick(key);
+    useQuiz.getState().submit();
+    expect(useQuiz.getState().lastCorrect).toBe(true);
+    return q.id;
+  };
 
-  it('全部错题 = 所有做错的题；重点错题 = 其中划了重点的那些', () => {
+  it('全部错题 = 最近一次做错的题；重点错题 = 其中划了重点的那些', () => {
     useQuiz.getState().start('all');
     missChoice('single'); // Q1，挂了考点
     useQuiz.getState().start('all');
@@ -434,28 +441,44 @@ describe('错题重刷（全部 / 重点）', () => {
     expect(queueOf()).not.toContain('Q2');
   });
 
-  it('重刷到「做对多于做错」就从池子里退出，重点池空了按钮变灰', () => {
+  it('以前做对过的题现在做错了，也要进错题本（不看累计对错次数）', () => {
+    // 先连答对两次：right=2、wrong=0，累计口径下 wrong 永远追不上
+    useQuiz.getState().start('all');
+    answerRight('single');
+    useQuiz.getState().start('all');
+    answerRight('single');
+
+    // 这次做错
     useQuiz.getState().start('all');
     missChoice('single');
-    useQuiz.getState().start('all');
-    missChoice('multi');
 
-    // 把 Q1 连答对两次：right=2 > wrong=1
-    for (let i = 0; i < 2; i += 1) {
-      useQuiz.getState().start('key');
-      const q = gotoType('single');
-      expect(q.id).toBe('Q1');
-      for (const key of q.answer ?? []) useQuiz.getState().togglePick(key);
-      useQuiz.getState().submit();
-      expect(useQuiz.getState().lastCorrect).toBe(true);
-    }
+    const record = useQuiz.getState().progress.records.Q1;
+    expect(record).toMatchObject({ right: 2, wrong: 1, lastCorrect: false });
 
     useQuiz.getState().start('wrong');
-    expect(queueOf()).not.toContain('Q1');
-    expect(queueOf()).toEqual(['Q2']);
+    expect(queueOf()).toEqual(['Q1']);
+  });
 
+  it('错题本里答对一次就退出，不再看历史错了多少次', () => {
+    // Q1 连错两次：wrong=2、right=0
+    useQuiz.getState().start('all');
+    missChoice('single');
+    useQuiz.getState().start('wrong');
+    missChoice('single');
+
+    useQuiz.getState().start('wrong');
+    expect(queueOf()).toContain('Q1');
+
+    // 重刷时答对：最近一次是「对」，立刻出池
+    answerRight('single');
+    expect(useQuiz.getState().progress.records.Q1).toMatchObject({
+      right: 1,
+      wrong: 2,
+      lastCorrect: true,
+    });
+
+    expect(useQuiz.getState().start('wrong')).toBe(false);
     expect(useQuiz.getState().start('wrongKey')).toBe(false);
-    expect(useQuiz.getState().progress.records.Q1).toMatchObject({ right: 2, wrong: 1 });
   });
 });
 
@@ -591,10 +614,11 @@ describe('备份导出与恢复', () => {
     const state = useQuiz.getState();
 
     expect(summary.mode).toBe('merge');
-    expect(state.progress.records[id]).toEqual({
+    expect(state.progress.records[id]).toMatchObject({
       right: local!.right + 5,
       wrong: local!.wrong + 2,
-      lastAt: Math.max(local!.lastAt, 1),
+      // 本机作答时间更晚：最近一次对错以本机为准，不能被备份冲掉
+      lastCorrect: true,
     });
     expect(state.progress.finishedSessions).toBe(3);
     expect(state.progress.stars).toContain('Q_收藏');

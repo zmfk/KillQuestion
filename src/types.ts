@@ -99,6 +99,14 @@ export interface QuestionRecord {
   right: number;
   wrong: number;
   lastAt: number;
+  /**
+   * 最近一次作答是否正确——错题本只认这一条。
+   *
+   * 不能拿 `wrong > right` 判：先做对几次、后来做错，累计比值永远进不了错题本；
+   * 进了错题本之后答对一次，只要历史错得多，也永远出不去。
+   * 老备份里没有这个字段，读的时候按老口径兜底，下次作答时自动补上。
+   */
+  lastCorrect?: boolean;
 }
 
 export interface Session {

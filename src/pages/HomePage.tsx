@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ExamSetup } from '../components/ExamSetup';
 import { ImportPanel } from '../components/ImportPanel';
+import { needsReview } from '../core/review';
 import { useQuiz } from '../store/quiz';
 import styles from './HomePage.module.css';
 import type { ExamPlan } from '../types';
@@ -26,8 +27,8 @@ export function HomePage() {
     // 「未完成」= 作答记录里没有这道题；做过一次（对错不论）就算完成
     const todoAll = index ? index.allIds.filter((id) => progress.records[id] === undefined).length : 0;
     const todoKey = index ? index.keyIds.filter((id) => progress.records[id] === undefined).length : 0;
-    // 错题池同口径（做错次数多于做对），再按是否划重点拆成两个池子
-    const pending = Object.entries(progress.records).filter(([, r]) => r.wrong > r.right);
+    // 错题池看「最近一次是否答错」，不看累计对错次数，再按是否划重点拆成两个池子
+    const pending = Object.entries(progress.records).filter(([, r]) => needsReview(r));
     const keyIds = new Set(index?.keyIds ?? []);
     return {
       answered,

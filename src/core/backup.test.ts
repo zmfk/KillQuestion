@@ -158,7 +158,7 @@ describe('normalizeProgress', () => {
   it('丢掉坏记录，保留好记录', () => {
     const normalized = normalizeProgress({
       records: {
-        Q1: { right: 2, wrong: 1, lastAt: 10 },
+        Q1: { right: 2, wrong: 1, lastAt: 10, lastCorrect: false },
         Q2: { right: 'x', wrong: 1 },
         Q3: null,
       },
@@ -167,9 +167,18 @@ describe('normalizeProgress', () => {
       lastStudyAt: 99,
     });
     expect(Object.keys(normalized.records)).toEqual(['Q1']);
+    // 最近一次对错要跟着备份一起搬，否则错题本在新设备上会整本乱掉
+    expect(normalized.records.Q1).toEqual({ right: 2, wrong: 1, lastAt: 10, lastCorrect: false });
     expect(normalized.stars).toEqual(['Q1']);
     expect(normalized.finishedSessions).toBe(3);
     expect(normalized.lastStudyAt).toBe(99);
+  });
+
+  it('lastCorrect 不是布尔就当没有，读取时按老口径兜底', () => {
+    const normalized = normalizeProgress({
+      records: { Q1: { right: 1, wrong: 0, lastAt: 1, lastCorrect: 'yes' } },
+    });
+    expect(normalized.records.Q1).toEqual({ right: 1, wrong: 0, lastAt: 1 });
   });
 
   it('认不出模式的进行中练习直接丢掉', () => {
@@ -256,6 +265,31 @@ describe('mergeProgress', () => {
     expect(merged.stars.sort()).toEqual(['Q1', 'Q2']);
     expect(merged.finishedSessions).toBe(3);
     expect(merged.lastStudyAt).toBe(9000);
+  });
+
+  it('合并时最近一次对错跟着更晚的那次作答走', () => {
+    // 本机 09:00 做错，备份 10:00 做对 → 合并后应该已经掌握
+    const local = progress({
+      records: { Q1: { right: 0, wrong: 1, lastAt: 9, lastCorrect: false } },
+    });
+    const incoming = progress({
+      records: { Q1: { right: 1, wrong: 0, lastAt: 10, lastCorrect: true } },
+    });
+    expect(mergeProgress(local, incoming).records.Q1).toMatchObject({
+      right: 1,
+      wrong: 1,
+      lastAt: 10,
+      lastCorrect: true,
+    });
+
+    // 反过来：本机 11:00 才做错（比备份新）→ 合并后回到错题本
+    const newerWrong = progress({
+      records: { Q1: { right: 0, wrong: 1, lastAt: 11, lastCorrect: false } },
+    });
+    expect(mergeProgress(incoming, newerWrong).records.Q1).toMatchObject({
+      lastAt: 11,
+      lastCorrect: false,
+    });
   });
 
   it('进行中的练习以本机为准，本机没有才用备份里的', () => {
