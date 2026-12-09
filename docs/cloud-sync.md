@@ -57,7 +57,7 @@ npm run build -- --mode supabase
 
 ## Supabase 初始化
 
-在 Supabase SQL Editor 执行：
+在 Supabase SQL Editor 执行 `supabase/schema.sql`（和下面这段等价）：
 
 ```sql
 create table if not exists public.kq_snapshots (
