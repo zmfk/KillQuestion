@@ -6,6 +6,8 @@
 
 它不改变题库解析、判分、刷题逻辑，也不要求后端常驻服务器。
 
+> 分支约定：`feat/cloud-core` 是共享实现（两套适配器都在里面）；`feat/cloud-leancloud` 和 `feat/cloud-supabase` 只是默认 `.env.example` 不同的部署预设，避免共享代码分叉。
+
 ## 支持的两家
 
 | Provider | 适合 | 账号 | 数据 |
