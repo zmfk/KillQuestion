@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">KillQuestion</string>
+    <string name="title_activity_main">KillQuestion</string>
+    <string name="package_name">com.zmfk.killquestion</string>
+    <string name="custom_url_scheme">com.zmfk.killquestion</string>
+</resources>

@@ -72,6 +72,8 @@ VITE_SUPABASE_ANON_KEY=...
 
 部署到 GitHub Pages / Cloudflare Pages、手机安装成 PWA 的步骤见 [`docs/deploy.md`](docs/deploy.md)。
 
+想要真正安装的 Android App（APK），用 Capacitor 壳构建，见 [`docs/native-android.md`](docs/native-android.md)。iOS 需要 macOS + Xcode。
+
 > 前端只能放 `anon key` / `AppKey`，不要把 Supabase `service_role` 或 LeanCloud `MasterKey` 写进 `VITE_*`。
 
 ---
