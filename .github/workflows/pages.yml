@@ -17,6 +17,15 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # 在 GitHub 仓库 Settings -> Secrets and variables -> Actions -> Variables 里配置
+      # 没配置时 VITE_CLOUD_PROVIDER 为空，构建会回退到纯本地模式
+      VITE_CLOUD_PROVIDER: ${{ vars.VITE_CLOUD_PROVIDER }}
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      VITE_LEANCLOUD_APP_ID: ${{ vars.VITE_LEANCLOUD_APP_ID }}
+      VITE_LEANCLOUD_APP_KEY: ${{ vars.VITE_LEANCLOUD_APP_KEY }}
+      VITE_LEANCLOUD_SERVER_URL: ${{ vars.VITE_LEANCLOUD_SERVER_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

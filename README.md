@@ -70,6 +70,8 @@ VITE_SUPABASE_ANON_KEY=...
 
 云同步只搬运现有的备份结构，不改变解析、判分和刷题逻辑。建表 SQL、LeanCloud Class 配置、两套部署方式见 [`docs/cloud-sync.md`](docs/cloud-sync.md)。
 
+部署到 GitHub Pages / Cloudflare Pages、手机安装成 PWA 的步骤见 [`docs/deploy.md`](docs/deploy.md)。
+
 > 前端只能放 `anon key` / `AppKey`，不要把 Supabase `service_role` 或 LeanCloud `MasterKey` 写进 `VITE_*`。
 
 ---
