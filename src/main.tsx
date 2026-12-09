@@ -2,6 +2,7 @@ import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { AccountPage } from './pages/AccountPage';
 import { HomePage } from './pages/HomePage';
 import { ImportPage } from './pages/ImportPage';
 import { LibraryPage } from './pages/LibraryPage';
@@ -9,15 +10,18 @@ import { PracticePage } from './pages/PracticePage';
 import { RecitePage } from './pages/RecitePage';
 import { ResultPage } from './pages/ResultPage';
 import { TopicsPage } from './pages/TopicsPage';
+import { useCloud } from './store/cloud';
 import { useQuiz } from './store/quiz';
 import './styles/global.css';
 
 function App() {
   const boot = useQuiz((s) => s.boot);
+  const initCloud = useCloud((s) => s.init);
 
   useEffect(() => {
     boot();
-  }, [boot]);
+    void initCloud();
+  }, [boot, initCloud]);
 
   return (
     <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -30,6 +34,7 @@ function App() {
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/recite" element={<RecitePage />} />
           <Route path="/import" element={<ImportPage />} />
+          <Route path="/account" element={<AccountPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

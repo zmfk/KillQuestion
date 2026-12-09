@@ -41,6 +41,37 @@
 
 ---
 
+## 账号与云同步（可选）
+
+默认仍然是**纯本地**：不登录也能刷，数据只存在当前浏览器。
+
+想让手机和电脑用同一个账号接着刷，可以在 `.env.local` 里选一家云服务：
+
+```bash
+# LeanCloud
+VITE_CLOUD_PROVIDER=leancloud
+VITE_LEANCLOUD_APP_ID=...
+VITE_LEANCLOUD_APP_KEY=...
+VITE_LEANCLOUD_SERVER_URL=https://api.leancloud.cn
+
+# 或 Supabase
+VITE_CLOUD_PROVIDER=supabase
+VITE_SUPABASE_URL=...
+VITE_SUPABASE_ANON_KEY=...
+```
+
+登录后进「账号」页，可以：
+
+- 上传本机题库和答题记录到云端；
+- 把云端记录合并到本机，或用云端覆盖本机；
+- 开启自动上传（变化 3 秒后推一次）。
+
+云同步只搬运现有的备份结构，不改变解析、判分和刷题逻辑。建表 SQL、LeanCloud Class 配置、两套部署方式见 [`docs/cloud-sync.md`](docs/cloud-sync.md)。
+
+> 前端只能放 `anon key` / `AppKey`，不要把 Supabase `service_role` 或 LeanCloud `MasterKey` 写进 `VITE_*`。
+
+---
+
 ## 两种用法
 
 ### 1. 在线版（推荐）

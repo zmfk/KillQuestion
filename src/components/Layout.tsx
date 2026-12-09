@@ -8,6 +8,7 @@ const NAV = [
   { to: '/library', label: '题库' },
   { to: '/recite', label: '背题' },
   { to: '/import', label: '导入' },
+  { to: '/account', label: '账号' },
 ];
 
 function getTheme(): 'light' | 'dark' {
@@ -69,7 +70,7 @@ export function Layout() {
         <Outlet />
       </main>
       <footer className={styles.footer}>
-        <span>数据只存在你的浏览器里 · 断网也能刷</span>
+        <span>本地优先 · 可登录同步 · 断网也能刷</span>
       </footer>
     </div>
   );
