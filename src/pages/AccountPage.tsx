@@ -125,7 +125,7 @@ VITE_SUPABASE_ANON_KEY=...`}</pre>
         <p className={styles.eyebrow}>云同步 · {provider?.label ?? '未配置'}</p>
         <h1 className={styles.title}>账号与同步</h1>
         <p className={styles.lead}>
-          登录后可以把本机题库和答题记录备份到云端，手机和电脑用同一个账号就能接着刷。
+          登录后自动把本机题库和答题记录与云端合并，手机和电脑用同一个账号就能接着刷。
           不登录也能继续用，数据仍然只在本机。
         </p>
       </section>
@@ -291,8 +291,10 @@ VITE_SUPABASE_ANON_KEY=...`}</pre>
                 onChange={(e) => setAutoSync(e.target.checked)}
               />
               <span>
-                自动上传
-                <small>答题/导入变化 3 秒后自动推一次；多设备同时改同一份数据时仍建议手动合并。</small>
+                自动同步
+                <small>
+                  登录时自动合并云端记录，答题/导入变化 3 秒后自动上传；多设备同时改同一份数据时仍建议手动合并。
+                </small>
               </span>
             </label>
           </section>
