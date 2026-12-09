@@ -5,6 +5,7 @@ import { buildBackup, mergeProgress, parseBackupText, summarizeProgress } from '
 import type { BackupImportSummary } from '../core/backup';
 import { clampPlan, countsByType, DEFAULT_EXAM_PLAN, normalizePlan } from '../core/examPlan';
 import { autoGrade, hasReferenceAnswer } from '../core/grade';
+import { needsReview } from '../core/review';
 import { mulberry32 } from '../core/rng';
 import { freshSeed, shuffle, shuffleChoiceOptions } from '../core/shuffle';
 import { indexBank, validateBank, withKeyOverrides } from '../data/bank';
@@ -228,6 +229,8 @@ export const useQuiz = create<QuizState>((set, get) => {
         right: prev.right + (correct ? 1 : 0),
         wrong: prev.wrong + (correct ? 0 : 1),
         lastAt: at,
+        // 错题本只认最近一次：答错进来，答对出去
+        lastCorrect: correct,
       },
     };
     commit({
@@ -258,10 +261,7 @@ export const useQuiz = create<QuizState>((set, get) => {
         break;
       case 'wrong':
         ids = index.questions
-          .filter((q) => {
-            const r = progress.records[q.id];
-            return r !== undefined && r.wrong > r.right;
-          })
+          .filter((q) => needsReview(progress.records[q.id]))
           .map((q) => q.id);
         break;
       case 'wrongKey': {
@@ -270,8 +270,7 @@ export const useQuiz = create<QuizState>((set, get) => {
         ids = index.questions
           .filter((q) => {
             if (!keyIds.has(q.id)) return false;
-            const r = progress.records[q.id];
-            return r !== undefined && r.wrong > r.right;
+            return needsReview(progress.records[q.id]);
           })
           .map((q) => q.id);
         break;
@@ -624,6 +623,7 @@ export const useQuiz = create<QuizState>((set, get) => {
           right: Math.max(0, prev.right - (lastCorrect ? 1 : 0) + (correct ? 1 : 0)),
           wrong: Math.max(0, prev.wrong - (lastCorrect === false ? 1 : 0) + (correct ? 0 : 1)),
           lastAt: prev.lastAt,
+          lastCorrect: correct,
         },
       };
       const last = session?.results.at(-1);

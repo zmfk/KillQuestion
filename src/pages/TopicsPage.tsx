@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ImportPanel } from '../components/ImportPanel';
+import { isMastered } from '../core/review';
 import { useQuiz } from '../store/quiz';
 import styles from './TopicsPage.module.css';
 
@@ -43,11 +44,7 @@ export function TopicsPage() {
   const idsOf = (topicIds: string[]) =>
     index.questions.filter((q) => q.topicIds.some((id) => topicIds.includes(id))).map((q) => q.id);
 
-  const masteredOf = (ids: string[]) =>
-    ids.filter((id) => {
-      const r = records[id];
-      return r !== undefined && r.right > r.wrong;
-    }).length;
+  const masteredOf = (ids: string[]) => ids.filter((id) => isMastered(records[id])).length;
 
   return (
     <div className={styles.page}>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ImportPanel } from '../components/ImportPanel';
+import { needsReview } from '../core/review';
 import { topicsOf, typeLabel } from '../data/bank';
 import { useQuiz } from '../store/quiz';
 import type { QuestionType } from '../types';
@@ -115,7 +116,7 @@ export function LibraryPage() {
                   <span className={styles.tag}>{typeLabel(q.type)}</span>
                   <span className={styles.stem}>{q.stem.slice(0, 70)}</span>
                   {rec && (
-                    <span className={rec.wrong > rec.right ? styles.badState : styles.okState}>
+                    <span className={needsReview(rec) ? styles.badState : styles.okState}>
                       {rec.right > 0 ? `对${rec.right}` : ''}
                       {rec.wrong > 0 ? ` 错${rec.wrong}` : ''}
                     </span>
