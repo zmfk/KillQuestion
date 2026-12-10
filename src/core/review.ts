@@ -55,7 +55,9 @@ export function backfillLastAnswer(progress: Progress): Progress {
   return changed ? { ...progress, records } : progress;
 }
 
-/** 单题历史次数超过这个数，基本就是旧版同步逻辑留下的坏数据（正常备考不会把一道题答 20 次） */
+/** 单题历史次数超过这个数，基本就是旧版同步逻辑留下的坏数据（正常备考不会把一道题答 60 次） */
+const SUSPICIOUS_ATTEMPTS = 60;
+/** 修复时压到的目标上限，让数字回到「看得出来答过几次」的范围 */
 const MAX_ATTEMPTS = 20;
 
 /**
@@ -70,7 +72,7 @@ export function capInflatedCounts(progress: Progress): Progress {
   let changed = false;
   const records = { ...progress.records };
   for (const [id, record] of Object.entries(records)) {
-    if (record.right + record.wrong <= MAX_ATTEMPTS) continue;
+    if (record.right + record.wrong <= SUSPICIOUS_ATTEMPTS) continue;
     let { right, wrong } = record;
     while (right + wrong > MAX_ATTEMPTS) {
       right = Math.floor(right / 2);
