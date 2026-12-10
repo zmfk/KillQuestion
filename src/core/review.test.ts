@@ -119,6 +119,7 @@ describe('修复被旧同步逻辑放大的次数', () => {
       records: {
         Q1: { right: 3, wrong: 1, lastAt: 1, lastCorrect: true },
         Q2: { right: 20, wrong: 0, lastAt: 1, lastCorrect: true },
+        Q3: { right: 30, wrong: 5, lastAt: 1, lastCorrect: true },
       },
     });
     expect(capInflatedCounts(before)).toBe(before);
