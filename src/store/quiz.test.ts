@@ -595,7 +595,7 @@ describe('备份导出与恢复', () => {
     expect(state.current).toBeNull();
   });
 
-  it('合并模式：同一题的次数相加，收藏取并集', () => {
+  it('合并模式：同一题的次数取较大值，收藏取并集', () => {
     const id = answerOneChoice();
     const local = useQuiz.getState().progress.records[id];
     const incoming = {
@@ -615,14 +615,34 @@ describe('备份导出与恢复', () => {
 
     expect(summary.mode).toBe('merge');
     expect(state.progress.records[id]).toMatchObject({
-      right: local!.right + 5,
-      wrong: local!.wrong + 2,
+      right: Math.max(local!.right, 5),
+      wrong: Math.max(local!.wrong, 2),
       // 本机作答时间更晚：最近一次对错以本机为准，不能被备份冲掉
       lastCorrect: true,
     });
     expect(state.progress.finishedSessions).toBe(3);
     expect(state.progress.stars).toContain('Q_收藏');
     expect(summary.records).toBeGreaterThanOrEqual(2);
+  });
+
+  it('导入被旧同步放大的备份时，次数当场压回可读范围', () => {
+    const incoming = {
+      app: 'killquestion',
+      kind: 'backup',
+      version: 1,
+      progress: {
+        records: { Q1: { right: 59, wrong: 272, lastAt: 1, lastCorrect: false } },
+        stars: [],
+        session: null,
+        finishedSessions: 9,
+        lastStudyAt: 9,
+      },
+    };
+    useQuiz.getState().importBackup(JSON.stringify(incoming), { mode: 'replace' });
+    const record = useQuiz.getState().progress.records.Q1;
+    expect(record.right + record.wrong).toBeLessThanOrEqual(20);
+    expect(record.wrong).toBeGreaterThan(record.right);
+    expect(record.lastCorrect).toBe(false);
   });
 
   it('覆盖模式：本机多出来的记录被丢掉，完全以备份为准', () => {

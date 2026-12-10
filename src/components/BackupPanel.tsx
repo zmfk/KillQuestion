@@ -129,7 +129,7 @@ export function BackupPanel() {
             onChange={() => setMode('merge')}
           />
           合并
-          <small>同一题的次数相加、收藏取并集。同一份备份导入两次会重复计入。</small>
+          <small>同一题的次数取较大值、收藏取并集；同一份备份导入两次也不会重复累加。</small>
         </label>
         <label className={styles.check}>
           <input
