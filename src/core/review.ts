@@ -59,16 +59,19 @@ export function backfillLastAnswer(progress: Progress): Progress {
 const SUSPICIOUS_ATTEMPTS = 60;
 /** 修复时压到的目标上限，让数字回到「看得出来答过几次」的范围 */
 const MAX_ATTEMPTS = 20;
+/** 完成轮次超过这个数同样视为被翻倍污染（一个学期认真刷也到不了 100 轮） */
+const SUSPICIOUS_SESSIONS = 100;
+const MAX_SESSIONS = 20;
 
 /**
- * 修复被「每同步一次就翻倍」放大的对错次数。
+ * 修复被「每同步一次就翻倍」放大的统计。
  *
- * 旧版合并是相加，而云端快照本身就是整段历史，于是每次登录自动同步都把次数翻一倍，
- * 刷出了「对 267 / 错 272」这种数字。真实次数已经不可考，这里让对、错按同一比例
- * 对半砍，直到总次数回到可读范围：保住了「哪边多」和大致正确率，也保住了错题状态
- * （错题本只看 lastCorrect，跟次数无关）。
+ * 旧版合并是相加，而云端快照本身就是整段历史，于是每次登录自动同步都翻一倍，
+ * 刷出了「对 267 / 错 272」「完成轮次 1630」这种数字。真实值已经不可考，这里把
+ * 单题对错和完成轮次都按 2 的幂对半砍回可读范围：保住「哪边多」和大致正确率，
+ * 也保住错题状态（错题本只看 lastCorrect，跟次数无关）。
  */
-export function capInflatedCounts(progress: Progress): Progress {
+export function capInflatedStats(progress: Progress): Progress {
   let changed = false;
   const records = { ...progress.records };
   for (const [id, record] of Object.entries(records)) {
@@ -81,5 +84,12 @@ export function capInflatedCounts(progress: Progress): Progress {
     records[id] = { ...record, right, wrong };
     changed = true;
   }
-  return changed ? { ...progress, records } : progress;
+
+  let finishedSessions = Math.max(0, Math.floor(progress.finishedSessions) || 0);
+  if (finishedSessions > SUSPICIOUS_SESSIONS) {
+    while (finishedSessions > MAX_SESSIONS) finishedSessions = Math.floor(finishedSessions / 2);
+    changed = true;
+  }
+
+  return changed ? { ...progress, records, finishedSessions } : progress;
 }

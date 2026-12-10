@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   backfillLastAnswer,
-  capInflatedCounts,
+  capInflatedStats,
   isMastered,
   lastAnswerCorrect,
   needsReview,
@@ -101,12 +101,12 @@ describe('用进行中的一轮补老记录', () => {
   });
 });
 
-describe('修复被旧同步逻辑放大的次数', () => {
+describe('修复被旧同步逻辑放大的统计', () => {
   it('「对59 错272」这种被翻倍出来的数字压回个位数，比例还留着', () => {
     const before = progress({
       records: { Q1: { right: 59, wrong: 272, lastAt: 1, lastCorrect: false } },
     });
-    const after = capInflatedCounts(before);
+    const after = capInflatedStats(before);
     const record = after.records.Q1;
     expect(record.right + record.wrong).toBeLessThanOrEqual(20);
     expect(record.wrong).toBeGreaterThan(record.right);
@@ -114,15 +114,23 @@ describe('修复被旧同步逻辑放大的次数', () => {
     expect(record.lastCorrect).toBe(false);
   });
 
-  it('正常次数原样不动，返回同一个对象', () => {
+  it('完成轮次被翻倍到 1630，也要压回可读范围', () => {
+    const before = progress({ finishedSessions: 1630 });
+    const after = capInflatedStats(before);
+    expect(after.finishedSessions).toBeLessThanOrEqual(20);
+    expect(after.finishedSessions).toBeGreaterThan(0);
+  });
+
+  it('正常次数/轮次原样不动，返回同一个对象', () => {
     const before = progress({
       records: {
         Q1: { right: 3, wrong: 1, lastAt: 1, lastCorrect: true },
         Q2: { right: 20, wrong: 0, lastAt: 1, lastCorrect: true },
         Q3: { right: 30, wrong: 5, lastAt: 1, lastCorrect: true },
       },
+      finishedSessions: 30,
     });
-    expect(capInflatedCounts(before)).toBe(before);
+    expect(capInflatedStats(before)).toBe(before);
   });
 
   it('只压超标的记录，其它记录保持原样', () => {
@@ -132,7 +140,7 @@ describe('修复被旧同步逻辑放大的次数', () => {
         Q2: { right: 1, wrong: 0, lastAt: 2, lastCorrect: true },
       },
     });
-    const after = capInflatedCounts(before);
+    const after = capInflatedStats(before);
     expect(after.records.Q1.right + after.records.Q1.wrong).toBeLessThanOrEqual(20);
     expect(after.records.Q2).toEqual({ right: 1, wrong: 0, lastAt: 2, lastCorrect: true });
   });
