@@ -228,9 +228,13 @@ export function parseBackupText(text: string): BackupFile {
 }
 
 /**
- * 合并两份进度：同一道题的次数相加、收藏取并集、完成轮次相加、最后学习时间取较晚的。
+ * 合并两份进度：同一道题的对错次数取较大值（对比，不相加）、收藏取并集、
+ * 完成轮次取较大值、最后学习时间取较晚的。
  *
- * 注意这会「累加」：同一份备份连导两次，次数会翻倍。想严格对齐某台设备就用覆盖模式。
+ * 为什么不是相加：云端的快照本身就是「整段历史」，登录自动同步每次都会 merge，
+ * 相加等于每刷新一次页面就把次数翻一倍（对 267、错 272 就是这么来的）。两份进度
+ * 通常覆盖同一段学习历史，取较大值才不会被同步次数污染；代价是两台设备各自独立
+ * 多答的那几次里，只保留多的那一边，不影响错题本（错题本只看 lastCorrect）。
  */
 export function mergeProgress(local: Progress, incoming: Progress): Progress {
   const records: Record<string, QuestionRecord> = { ...local.records };
@@ -240,14 +244,14 @@ export function mergeProgress(local: Progress, incoming: Progress): Progress {
       records[id] = { ...add };
       continue;
     }
-    // 次数相加，但「最近一次对错」只能有一个：以作答时间更晚的那边为准，
+    // 「最近一次对错」只能有一个：以作答时间更晚的那边为准，
     // 否则两台设备一合并，错题本里的题答对了也退不出去（或反过来）。
     const newer = add.lastAt >= prev.lastAt ? add : prev;
     const older = newer === add ? prev : add;
     const lastCorrect = newer.lastCorrect ?? older.lastCorrect;
     records[id] = {
-      right: prev.right + add.right,
-      wrong: prev.wrong + add.wrong,
+      right: Math.max(prev.right, add.right),
+      wrong: Math.max(prev.wrong, add.wrong),
       lastAt: Math.max(prev.lastAt, add.lastAt),
       ...(lastCorrect === undefined ? {} : { lastCorrect }),
     };
@@ -259,7 +263,7 @@ export function mergeProgress(local: Progress, incoming: Progress): Progress {
     keyOverrides: { ...(incoming.keyOverrides ?? {}), ...(local.keyOverrides ?? {}) },
     // 正在进行的练习以本机为准：那是这台设备上真实没刷完的那一轮
     session: local.session ?? incoming.session,
-    finishedSessions: (local.finishedSessions ?? 0) + (incoming.finishedSessions ?? 0),
+    finishedSessions: Math.max(local.finishedSessions ?? 0, incoming.finishedSessions ?? 0),
     lastStudyAt: Math.max(local.lastStudyAt ?? 0, incoming.lastStudyAt ?? 0) || null,
   };
 }

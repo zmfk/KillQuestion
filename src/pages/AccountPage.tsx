@@ -64,7 +64,7 @@ export function AccountPage() {
     const text =
       nextMode === 'replace'
         ? '云端备份会覆盖本机题库和答题记录，确定继续？'
-        : '把云端答题记录合并到本机？同题次数会累加，题库以云端为准。';
+        : '把云端答题记录合并到本机？同题次数取较大值（不会翻倍），题库以云端为准。';
     if (!window.confirm(text)) return;
     try {
       await download(nextMode);

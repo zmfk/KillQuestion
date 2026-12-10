@@ -54,3 +54,30 @@ export function backfillLastAnswer(progress: Progress): Progress {
   }
   return changed ? { ...progress, records } : progress;
 }
+
+/** 单题历史次数超过这个数，基本就是旧版同步逻辑留下的坏数据（正常备考不会把一道题答 20 次） */
+const MAX_ATTEMPTS = 20;
+
+/**
+ * 修复被「每同步一次就翻倍」放大的对错次数。
+ *
+ * 旧版合并是相加，而云端快照本身就是整段历史，于是每次登录自动同步都把次数翻一倍，
+ * 刷出了「对 267 / 错 272」这种数字。真实次数已经不可考，这里让对、错按同一比例
+ * 对半砍，直到总次数回到可读范围：保住了「哪边多」和大致正确率，也保住了错题状态
+ * （错题本只看 lastCorrect，跟次数无关）。
+ */
+export function capInflatedCounts(progress: Progress): Progress {
+  let changed = false;
+  const records = { ...progress.records };
+  for (const [id, record] of Object.entries(records)) {
+    if (record.right + record.wrong <= MAX_ATTEMPTS) continue;
+    let { right, wrong } = record;
+    while (right + wrong > MAX_ATTEMPTS) {
+      right = Math.floor(right / 2);
+      wrong = Math.floor(wrong / 2);
+    }
+    records[id] = { ...record, right, wrong };
+    changed = true;
+  }
+  return changed ? { ...progress, records } : progress;
+}

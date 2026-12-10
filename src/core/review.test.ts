@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { backfillLastAnswer, isMastered, lastAnswerCorrect, needsReview } from './review';
+import {
+  backfillLastAnswer,
+  capInflatedCounts,
+  isMastered,
+  lastAnswerCorrect,
+  needsReview,
+} from './review';
 import type { Progress, QuestionRecord } from '../types';
 
 const rec = (patch: Partial<QuestionRecord>): QuestionRecord => ({
@@ -92,5 +98,41 @@ describe('用进行中的一轮补老记录', () => {
   it('没有进行中的一轮就原样返回', () => {
     const before = progress({ records: { Q1: { right: 0, wrong: 1, lastAt: 1 } } });
     expect(backfillLastAnswer(before)).toBe(before);
+  });
+});
+
+describe('修复被旧同步逻辑放大的次数', () => {
+  it('「对59 错272」这种被翻倍出来的数字压回个位数，比例还留着', () => {
+    const before = progress({
+      records: { Q1: { right: 59, wrong: 272, lastAt: 1, lastCorrect: false } },
+    });
+    const after = capInflatedCounts(before);
+    const record = after.records.Q1;
+    expect(record.right + record.wrong).toBeLessThanOrEqual(20);
+    expect(record.wrong).toBeGreaterThan(record.right);
+    // 错题状态只看 lastCorrect，压数字不能把它弄丢
+    expect(record.lastCorrect).toBe(false);
+  });
+
+  it('正常次数原样不动，返回同一个对象', () => {
+    const before = progress({
+      records: {
+        Q1: { right: 3, wrong: 1, lastAt: 1, lastCorrect: true },
+        Q2: { right: 20, wrong: 0, lastAt: 1, lastCorrect: true },
+      },
+    });
+    expect(capInflatedCounts(before)).toBe(before);
+  });
+
+  it('只压超标的记录，其它记录保持原样', () => {
+    const before = progress({
+      records: {
+        Q1: { right: 59, wrong: 272, lastAt: 1, lastCorrect: false },
+        Q2: { right: 1, wrong: 0, lastAt: 2, lastCorrect: true },
+      },
+    });
+    const after = capInflatedCounts(before);
+    expect(after.records.Q1.right + after.records.Q1.wrong).toBeLessThanOrEqual(20);
+    expect(after.records.Q2).toEqual({ right: 1, wrong: 0, lastAt: 2, lastCorrect: true });
   });
 });

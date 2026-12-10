@@ -246,7 +246,7 @@ describe('normalizeProgress', () => {
 });
 
 describe('mergeProgress', () => {
-  it('同一题次数相加、lastAt 取较晚', () => {
+  it('同一题次数取较大值、lastAt 取较晚（对比而不是相加）', () => {
     const local = progress({
       records: { Q1: { right: 1, wrong: 0, lastAt: 5000 } },
       stars: ['Q2'],
@@ -260,11 +260,24 @@ describe('mergeProgress', () => {
       lastStudyAt: 9000,
     });
     const merged = mergeProgress(local, incoming);
-    expect(merged.records.Q1).toEqual({ right: 3, wrong: 1, lastAt: 9000 });
+    expect(merged.records.Q1).toEqual({ right: 2, wrong: 1, lastAt: 9000 });
     expect(merged.records.Q2).toEqual({ right: 1, wrong: 0, lastAt: 9000 });
     expect(merged.stars.sort()).toEqual(['Q1', 'Q2']);
-    expect(merged.finishedSessions).toBe(3);
+    expect(merged.finishedSessions).toBe(2);
     expect(merged.lastStudyAt).toBe(9000);
+  });
+
+  it('同一份进度合并多少次都不会翻倍（登录自动同步会反复 merge）', () => {
+    const local = progress({
+      records: { Q1: { right: 3, wrong: 1, lastAt: 5000, lastCorrect: false } },
+      finishedSessions: 4,
+    });
+    const once = mergeProgress(local, local);
+    const many = Array.from({ length: 8 }).reduce<typeof local>((acc) => mergeProgress(acc, local), local);
+    expect(once.records.Q1).toMatchObject({ right: 3, wrong: 1 });
+    expect(many.records.Q1).toMatchObject({ right: 3, wrong: 1 });
+    expect(once.finishedSessions).toBe(4);
+    expect(many.finishedSessions).toBe(4);
   });
 
   it('合并时最近一次对错跟着更晚的那次作答走', () => {

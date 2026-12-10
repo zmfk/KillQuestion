@@ -5,7 +5,7 @@ import { buildBackup, mergeProgress, parseBackupText, summarizeProgress } from '
 import type { BackupImportSummary } from '../core/backup';
 import { clampPlan, countsByType, DEFAULT_EXAM_PLAN, normalizePlan } from '../core/examPlan';
 import { autoGrade, hasReferenceAnswer } from '../core/grade';
-import { backfillLastAnswer, needsReview } from '../core/review';
+import { backfillLastAnswer, capInflatedCounts, needsReview } from '../core/review';
 import { mulberry32 } from '../core/rng';
 import { freshSeed, shuffle, shuffleChoiceOptions } from '../core/shuffle';
 import { indexBank, validateBank, withKeyOverrides } from '../data/bank';
@@ -344,7 +344,7 @@ export const useQuiz = create<QuizState>((set, get) => {
       if (get().booted) return;
       const stored = { ...emptyProgress(), ...(readJson<Progress>(PROGRESS_KEY) ?? {}) };
       // 老数据只有对错次数：拿没刷完的那一轮结果补上「最近一次」，升级后错题本立刻准
-      const progress = backfillLastAnswer(stored);
+      const progress = capInflatedCounts(backfillLastAnswer(stored));
       if (progress !== stored) writeJson(PROGRESS_KEY, progress);
       const examPlan = normalizePlan(readJson<ExamPlan>(PLAN_KEY) ?? DEFAULT_EXAM_PLAN);
       const rawBank = readJson<BankData>(BANK_KEY);
@@ -434,7 +434,10 @@ export const useQuiz = create<QuizState>((set, get) => {
       const mode = opts?.mode ?? 'merge';
 
       const local = get().progress;
-      const progress = mode === 'replace' ? backup.progress : mergeProgress(local, backup.progress);
+      // 云端/备份里的次数可能已经被旧版「合并 = 相加」放大过，落库前先压回可读范围
+      const progress = capInflatedCounts(
+        mode === 'replace' ? backup.progress : mergeProgress(local, backup.progress),
+      );
 
       // 先落题库：进度里的题 id 要能对上题，不然恢复出来是「已答 300 题但一道也打不开」
       let bankImported = false;
