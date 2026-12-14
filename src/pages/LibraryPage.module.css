@@ -193,6 +193,7 @@
   font-size: 14px;
   line-height: 1.75;
   font-weight: 500;
+  white-space: pre-wrap;
 }
 
 .opts {
@@ -224,6 +225,7 @@
   line-height: 1.75;
   display: flex;
   gap: 8px;
+  white-space: pre-wrap;
 }
 
 .answer span {

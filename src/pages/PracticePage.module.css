@@ -192,6 +192,7 @@
   line-height: 1.75;
   font-weight: 600;
   letter-spacing: 0.1px;
+  white-space: pre-wrap;
 }
 
 .tip {

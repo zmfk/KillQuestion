@@ -232,6 +232,16 @@ function joinText(parts: string[]): string {
 }
 
 /**
+ * 答案按原段落保留换行：简答题的 ①②③、小问、术语要点往往各占一段，
+ * 粘成一串后页面虽能显示，但逐条对照时没法读。每段至少是一个独立要点，
+ * 不做「短句并上段」那种压缩，否则会和原文对不上。
+ */
+function joinAnswerLines(parts: string[]): string {
+  const lines = parts.map((part) => part.trim()).filter(Boolean);
+  return lines.join('\n');
+}
+
+/**
  * 题干拼接：中文断行直接接上，但下面两种情况另起一行——
  * 「（1）」「①」这类小问本来就是分段写的；上一行是「存储器扩展与片选」这种
  * 短标题（没标点）时，标题和正文粘在一起不好读。
@@ -472,8 +482,8 @@ function parseShort(
     section,
     sectionLabel,
     stem: joinStem(stemLines),
-    answer: ansLines.length > 0 ? [joinText(ansLines)] : [],
-    answerText: joinText(ansLines),
+    answer: ansLines.length > 0 ? [joinAnswerLines(ansLines)] : [],
+    answerText: joinAnswerLines(ansLines),
   };
 }
 

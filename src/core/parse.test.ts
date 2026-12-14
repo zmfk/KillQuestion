@@ -459,10 +459,38 @@ describe('没有「答：」也没有序号分点的简答题', () => {
     const q = parsed.questions[0];
     expect(q.type).toBe('short');
     expect(q.stem).toBe('简述示例方式甲、乙、丙三种控制方式的区别。');
-    expect(q.answerText).toContain('甲方式：');
-    expect(q.answerText).toContain('乙方式：');
-    expect(q.answerText).toContain('丙方式：');
+    expect(q.answerText).toBe(
+      [
+        '甲方式：所有操作按统一步调完成，实现简单。',
+        '乙方式：没有统一节拍，各部件按需应答，灵活但电路复杂。',
+        '丙方式：两者结合，时间差异大的操作单独处理。',
+      ].join('\n'),
+    );
     expect(q.answerText).not.toContain('三种控制方式的区别');
+  });
+
+  it('答案里的 ① ② ③ 各占一行，不粘成一段', () => {
+    const text = [
+      '三、简答题',
+      '1．示例问题是什么？',
+      '① 示例要点甲。',
+      '② 示例要点乙。',
+      '③ 示例要点丙。',
+    ].join('\n');
+    const q = parseBankText(text).questions[0];
+    expect(q.answerText).toBe('① 示例要点甲。\n② 示例要点乙。\n③ 示例要点丙。');
+  });
+
+  it('题干里的标题与小问各占一行，留给页面按换行渲染', () => {
+    const text = [
+      '三、简答题',
+      '1．示例题标题',
+      '（1）示例小问甲？',
+      '（2）示例小问乙？',
+      '答：示例答案。',
+    ].join('\n');
+    const q = parseBankText(text).questions[0];
+    expect(q.stem).toBe('示例题标题\n（1）示例小问甲？\n（2）示例小问乙？');
   });
 
   it('题面里的「材料一 / 材料二」不会被误当答案', () => {
