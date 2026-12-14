@@ -1,7 +1,7 @@
 /**
  * 邀请码：注册闸门的客户端工具函数。
  *
- * 真正的闸门在服务端 —— `auth.users` 上的 BEFORE INSERT 触发器核对
+ * 真正的闸门在服务端 —— `auth.users` 上的 AFTER INSERT 触发器核对
  * `raw_user_meta_data->>'invite'` 是否对应一张未使用的邀请码（见 supabase/schema.sql）。
  * 前端只负责：生成码（管理员）、把码带给 signUp、把服务端那句 "Database error saving
  * new user" 翻译成人话。纯函数，便于单测。
@@ -102,7 +102,7 @@ export function formatExpiry(expiresAt: number | null): string {
 export function friendlySignUpError(message: string): string {
   const text = message.trim();
   if (/database error saving new user|unexpected_failure|500/i.test(text)) {
-    return '注册被拒绝：邀请码无效、已用过或已过期。找发码的人要一个新的。';
+    return '注册被拒绝：邀请码无效、已用过或已过期。如果确认没用过，请联系管理员查看 Supabase Auth 日志。';
   }
   if (/already registered|already exists|用户已存在/i.test(text)) {
     return '这个邮箱已经注册过了，直接切到「登录」就好。';

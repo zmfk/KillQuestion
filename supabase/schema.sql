@@ -89,6 +89,13 @@ grant select, insert, update, delete on public.invite_codes to authenticated;
 
 -- 注册闸门：没有有效邀请码，auth.users 的 INSERT 直接失败。
 -- 只在 INSERT 上挂，不拦 UPDATE —— 否则改邮箱、刷新 token 都会炸。
+--
+-- 必须是 AFTER INSERT，不能是 BEFORE INSERT：触发器里要把 used_by 写成 new.id，
+-- 而 used_by 有外键指向 auth.users(id)。BEFORE INSERT 时新用户行还没写进 auth.users，
+-- 这条 UPDATE 会在语句结束时撞外键，整个注册事务回滚；GoTrue 只回一句 500
+-- “Database error saving new user”，前端翻成「邀请码无效」，库里那张码看起来还没用过。
+-- 挂到 AFTER INSERT 后用户行已经存在，占用邀请码成功才提交；占不到就 raise，
+-- 整个注册事务（连同刚插入的用户）一起回滚，码仍然是未使用状态。
 create or replace function public.kq_guard_signup() returns trigger
 language plpgsql
 security definer
@@ -116,7 +123,7 @@ $$;
 
 drop trigger if exists kq_guard_signup on auth.users;
 create trigger kq_guard_signup
-  before insert on auth.users
+  after insert on auth.users
   for each row execute function public.kq_guard_signup();
 
 -- 把某个账号设成管理员（改邮箱后执行一次；没有就先去注册/在 Dashboard 建）

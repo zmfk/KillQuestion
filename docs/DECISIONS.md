@@ -149,6 +149,12 @@
 
 代价是「管理员」这个身份只能决定谁能注册，不能顺手读别人的备份——`kq_snapshots` 的 RLS 仍然是 `auth.uid() = user_id`。管理员特权被人惦记时，这个边界比「管理员啥都能看」安全得多。
 
+### 触发器必须挂 AFTER INSERT
+
+`kq_guard_signup` 在 `auth.users` 上把邀请码的 `used_by` 写成 `new.id`，而 `used_by` 有外键指向 `auth.users(id)`。这个动作放在 BEFORE INSERT 里执行时，新用户行还没写进去，UPDATE 在语句结束时检查外键必然失败，于是**所有注册都会失败**（哪怕邀请码完全有效）；GoTrue 只回一句 `Database error saving new user`，前端按设计翻成「邀请码无效」，事务回滚后码也仍然是「未使用」——三个现象叠在一起，非常像用户输错了码。
+
+改挂 AFTER INSERT：用户行已存在，占用邀请码成功才提交；占用不到（不存在 / 用过了 / 过期）就 `raise exception`，整个注册事务连同用户一起回滚。并发用同一张码时，两个事务的 UPDATE 会争同一行，后到的看到 `used_by` 已非空、影响 0 行，同样回滚，不会一张码开出两个号。`src/core/schema.test.ts` 锁住这个时机，防止以后改回 BEFORE。
+
 ## 每次改动都走一遍「提交 → 发版」
 
 不攒着下次一起发。理由很实际：`main` 一推就同时更新 GitHub Pages 和 APK，若 `main` 长期领先最后一个 tag，线上跑的东西就没有版本号，出了问题说不清是哪一版，也没有可以回退的点。

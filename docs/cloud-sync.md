@@ -113,11 +113,13 @@ grant select, insert, update, delete on public.kq_snapshots to authenticated;
 
 4. 刷新页面，打开 `#/admin`，生成邀请码发出去（管理员身份是每次现查的，不用重新登录）。
 
+已经按旧版建过触发器的环境（1.1.0 及以前），把 `supabase/schema.sql` 整段再执行一次即可：函数与触发器都是幂等重建（`create or replace` / `drop trigger if exists`），管理员表和已生成的邀请码不受影响。
+
 规则与边界：
 
 - **管理员只发码，不掌握别人的密码**。码一次性、可设有效期（`0` = 永久），用过就绑定那个账号；
 - 码在库里只存规整形态（小写字母 + 数字），界面展示时每 4 位加短横线；用户输入带空格、短横线、大写、全角都认；
-- 校验在数据库层：`auth.users` 的 BEFORE INSERT 触发器核对 `raw_user_meta_data->>'invite'`，没有有效码直接拒绝。前端只是把 Supabase 那句没信息量的 `Database error saving new user` 翻成「邀请码无效、已用过或已过期」；
+- 校验在数据库层：`auth.users` 的 AFTER INSERT 触发器核对 `raw_user_meta_data->>'invite'`，没有有效码就抛异常、让整个注册事务回滚。**必须 AFTER INSERT**：`invite_codes.used_by` 外键指向 `auth.users(id)`，BEFORE INSERT 时用户行还不存在，回写 `used_by` 会撞外键，导致**所有注册失败**（GoTrue 只报 `Database error saving new user`，前端看起来像是邀请码无效），而事务回滚后券码仍是未使用。前端把 Supabase 那句没信息量的报错翻成「邀请码无效、已用过或已过期」；
 - 触发器**只拦 INSERT**，改邮箱、刷新会话不受影响；
 - 用 service_role（Admin API）建的号可以在 `app_metadata` 里写 `admin_created: true` 跳过校验，方便以后写脚本批量开号；
 - 撤回权限：`delete from public.app_admins where user_id = '...'`；
