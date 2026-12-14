@@ -89,6 +89,27 @@ describe('blankAccepts：同一个东西的两种叫法', () => {
     expect(gradeBlank(blankAccepts('随机存储器，又称 RAM'), '随机存储器')).toBe(true);
   });
 
+  it('中英并列只隔一个空格时，两半都算对', () => {
+    const accepts = blankAccepts('程序计数器 PC（下一条指令的地址）');
+    expect(gradeBlank(accepts, 'PC')).toBe(true);
+    expect(gradeBlank(accepts, 'pc')).toBe(true);
+    expect(gradeBlank(accepts, '程序计数器')).toBe(true);
+    expect(gradeBlank(accepts, '程序计数器PC')).toBe(true);
+    expect(gradeBlank(accepts, '程序计数器 PC')).toBe(true);
+  });
+
+  it('英文缩写在前也照样拆', () => {
+    const accepts = blankAccepts('CPU 中央处理器');
+    expect(gradeBlank(accepts, 'CPU')).toBe(true);
+    expect(gradeBlank(accepts, '中央处理器')).toBe(true);
+  });
+
+  it('括号里的解释不是别名（「…的地址」这种）', () => {
+    const accepts = blankAccepts('程序计数器 PC（下一条指令的地址）');
+    expect(gradeBlank(accepts, '下一条指令的地址')).toBe(false);
+    expect(gradeBlank(accepts, '地址')).toBe(false);
+  });
+
   it('括号外是顿号罗列时不拆，别让只答一项也算对', () => {
     const accepts = blankAccepts('控制器、运算器或存储器');
     expect(gradeBlank(accepts, '运算器')).toBe(false);

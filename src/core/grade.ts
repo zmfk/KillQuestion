@@ -62,7 +62,9 @@ export function splitAccepts(text: string): string[] {
 const ALIAS_STRIP_PREFIX = /^(又称|也叫|也称|或称|亦作|简称|俗称|英文名|英文|缩写|全称)/i;
 // 括号里是单位、页码、说明时不能当别名，否则答「秒」「V」也能过。
 const ALIAS_SKIP_PREFIX = /^(单位|约|注|见|如|例如|比如|按|以|写出|填写|填|答|略|可选|不填|空)/;
-const ALIAS_SKIP_CONTAINS = /(单位|说明|注|教材|课本|第.{1,3}[章节页]|示例|例如|填空|答题)/;
+// 「的」几乎只出现在解释性括注里（下一条指令的地址、存放结果的寄存器），
+// 真别名（中央处理器、算术逻辑单元）不会带它。
+const ALIAS_SKIP_CONTAINS = /(单位|说明|注|教材|课本|第.{1,3}[章节页]|示例|例如|填空|答题|的|是指|表示|用来|用于|存放|保存在|发生在)/;
 // 名字至少要 2 个字符，且比原名不能长太多——避免把整句解释当成可接受答案。
 const ALIAS_MIN_LEN = 2;
 const ALIAS_MAX_EXTRA = 6;
@@ -73,6 +75,9 @@ const ENUM_SPLIT_RE = /[、，,；;和与及]/;
 const ALT_SPLIT_RE = /(?:[，,]\s*)?(?:或者|或|又称|也叫|也称|简称|俗称)/;
 const ENUM_NOT_ALIAS_RE = /[、；;和与及]|[，,](?!(?:或者|或|又称|也叫|也称|简称|俗称))/;
 
+const CJK_ONLY_RE = /^[\u4e00-\u9fa5]{2,}$/;
+const LATIN_ONLY_RE = /^[A-Za-z][A-Za-z0-9+#./-]{0,9}$/;
+
 function splitAlternatives(segment: string): string[] {
   if (ENUM_NOT_ALIAS_RE.test(segment)) return [segment];
   const parts = segment
@@ -80,6 +85,18 @@ function splitAlternatives(segment: string): string[] {
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
   return parts.length > 0 ? parts : [segment];
+}
+
+/**
+ * 「程序计数器 PC」这种中英并列、只用空格隔开的写法：把两半都当成可接受答案。
+ * 只在「一个中文名 + 一个英文缩写」这种形状下动手，别去拆普通的多词答案。
+ */
+function splitMixedNames(text: string): string[] {
+  const parts = text.trim().split(/[\s\u3000]+/);
+  if (parts.length !== 2) return [];
+  const [a, b] = parts;
+  const mixed = (CJK_ONLY_RE.test(a) && LATIN_ONLY_RE.test(b)) || (LATIN_ONLY_RE.test(a) && CJK_ONLY_RE.test(b));
+  return mixed ? [a, b] : [];
 }
 
 function parenInner(text: string): string[] {
@@ -104,9 +121,11 @@ function looksLikeAlias(candidate: string, base: string): boolean {
 /**
  * 一个空的全部可接受写法。
  *
- * 在「/」「；」并列的基础上，再认「中央处理器（CPU）」这种「同一件东西的两种叫法」：
- * 原文、去掉括注的名字、括注里的别名，三者任一命中都算对。
- * 单位 / 说明性质的括注（「10（秒）」「电压（单位：V）」）不会被当成答案。
+ * 在「/」「；」并列的基础上，再认三种「同一件东西的两种叫法」：
+ * 1. 括号里的别名：「中央处理器（CPU）」；
+ * 2. 括号外写成「A 或 B」「A，又称 B」；
+ * 3. 中英并列只隔一个空格：「程序计数器 PC」——两半都算对。
+ * 单位 / 说明性质的括注（「10（秒）」「电压（单位：V）」「…的地址」）不会被当成答案。
  */
 export function blankAccepts(answer: string): string[] {
   const out: string[] = [];
@@ -125,6 +144,8 @@ export function blankAccepts(answer: string): string[] {
       const stripped = stripParens(part).trim();
       push(stripped);
       if (!stripped || ENUM_SPLIT_RE.test(stripped)) continue;
+      // 「程序计数器 PC」：中英并列只隔一个空格，两半都算对
+      for (const name of splitMixedNames(stripped)) push(name);
       for (const raw of parenInner(part)) {
         const cand = raw.trim().replace(ALIAS_STRIP_PREFIX, '').trim();
         if (looksLikeAlias(cand, stripped)) push(cand);
