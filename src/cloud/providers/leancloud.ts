@@ -159,7 +159,8 @@ export class LeanCloudProvider implements CloudProvider {
     return mapped;
   }
 
-  async signUp(email: string, password: string): Promise<CloudUser> {
+  // LeanCloud 没有可以挂钩注册流程的服务端，邀请码对它不生效；参数留着是为了接口统一。
+  async signUp(email: string, password: string, _invite?: string): Promise<CloudUser> {
     const user = await this.request<LeanCloudUser>('/1.1/users', {
       method: 'POST',
       body: JSON.stringify({ username: email, password, email }),

@@ -1,5 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { summarizeProgress } from '../core/backup';
+import { isLikelyInviteCode, normalizeInviteCode } from '../core/invite';
 import { useCloud } from '../store/cloud';
 import { useQuiz } from '../store/quiz';
 import styles from './AccountPage.module.css';
@@ -43,7 +45,10 @@ export function AccountPage() {
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [invite, setInvite] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  // Supabase 这套可以挂注册闸门（邀请码）；LeanCloud 没有对应的服务端钩子
+  const needsInvite = provider?.id === 'supabase';
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -56,8 +61,12 @@ export function AccountPage() {
       setFormError('密码至少 6 位');
       return;
     }
+    if (mode === 'register' && needsInvite && !isLikelyInviteCode(invite)) {
+      setFormError('邀请码不对：是个 12 位的字母数字串，找发码的人要一个');
+      return;
+    }
     if (mode === 'login') await signIn(email, password);
-    else await signUp(email, password);
+    else await signUp(email, password, normalizeInviteCode(invite));
   };
 
   const doDownload = async (nextMode: 'replace' | 'merge') => {
@@ -192,6 +201,20 @@ VITE_SUPABASE_ANON_KEY=...`}</pre>
                     placeholder="至少 6 位"
                   />
                 </label>
+                {mode === 'register' && needsInvite && (
+                  <label className={styles.field}>
+                    <span>邀请码</span>
+                    <input
+                      className="input"
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={invite}
+                      onChange={(e) => setInvite(e.target.value)}
+                      placeholder="12 位，例如 ab3d-9kmn-2pqr"
+                    />
+                  </label>
+                )}
                 {formError && <p className={styles.formError}>{formError}</p>}
                 <button type="submit" className="btn btnPrimary" disabled={busy}>
                   {busy ? '请稍候…' : mode === 'login' ? '登录' : '注册'}
@@ -199,9 +222,14 @@ VITE_SUPABASE_ANON_KEY=...`}</pre>
               </form>
               <p className={styles.hint}>
                 {provider?.id === 'supabase'
-                  ? 'Supabase 默认可能要求邮箱验证；没收到邮件时先看垃圾箱，或在 Supabase 控制台关闭 email confirmation。'
+                  ? '这套部署是邀请制：注册要填管理员发的邀请码，没有码就找发码的人。开了邮箱验证时还要先点邮件里的链接。'
                   : 'LeanCloud 的用户系统自带邮箱/用户名登录；如果控制台开了邮箱验证，需要先验证。'}
               </p>
+              {provider?.id === 'supabase' && (
+                <p className={styles.hint}>
+                  你是管理员？<Link to="/admin">生成/查看邀请码</Link>
+                </p>
+              )}
             </>
           )}
         </section>

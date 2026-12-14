@@ -156,3 +156,59 @@ describe('cloud store auto sync on login', () => {
     expect(useCloud.getState().notice).toContain('题库不同');
   });
 });
+
+describe('注册要带邀请码', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    snapshotMocks.createLocalSnapshot.mockReturnValue({
+      payload: 'kq1:local',
+      updatedAt: 200,
+      device: '电脑',
+    });
+    snapshotMocks.applyCloudSnapshot.mockReturnValue({ mode: 'replace' });
+    snapshotMocks.snapshotSummary.mockReturnValue({ bank: { meta: { title: '测试题库' } } });
+    useQuiz.setState({ index: null, progress: emptyProgress(), session: null });
+  });
+
+  function reset(user: CloudUser | null) {
+    useCloud.setState({
+      provider: null,
+      user,
+      autoSync: true,
+      busy: false,
+      error: null,
+      notice: null,
+      remote: null,
+      remoteLoaded: false,
+      lastSyncAt: null,
+    });
+  }
+
+  it('把规整过的邀请码原样交给 provider', async () => {
+    const signUp = vi.fn().mockResolvedValue(USER);
+    const provider = fakeProvider({ signUp });
+    reset(null);
+    useCloud.setState({ provider });
+
+    await useCloud.getState().signUp('a@example.com', '123456', 'ab3d9kmn2pqr');
+
+    expect(signUp).toHaveBeenCalledWith('a@example.com', '123456', 'ab3d9kmn2pqr');
+    expect(useCloud.getState().error).toBeNull();
+  });
+
+  it('被触发器拒掉时翻译成「邀请码」的提示，而不是 Supabase 那句 500', async () => {
+    const provider = fakeProvider({
+      signUp: vi.fn().mockRejectedValue(new Error('Database error saving new user')),
+    });
+    reset(null);
+    useCloud.setState({ provider });
+
+    await useCloud.getState().signUp('a@example.com', '123456', 'wrongcode');
+
+    const error = useCloud.getState().error ?? '';
+    expect(error).toContain('邀请码');
+    expect(error).not.toContain('Database error');
+    expect(useCloud.getState().busy).toBe(false);
+  });
+});

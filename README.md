@@ -68,6 +68,8 @@ VITE_SUPABASE_ANON_KEY=...
 
 自动同步可以在账号页关掉，关掉后回到纯手动。
 
+站点一旦公开，默认是**谁都能注册**一个账号。只想给自己人用，可以开邀请制：管理员在 `#/admin` 发一次性邀请码，别人注册时填码，没码的请求在数据库层就被拒。做法见 [`docs/cloud-sync.md`](docs/cloud-sync.md) 的「邀请制注册」。
+
 云同步只搬运现有的备份结构，不改变解析、判分和刷题逻辑。建表 SQL、LeanCloud Class 配置、两套部署方式见 [`docs/cloud-sync.md`](docs/cloud-sync.md)。
 
 部署到 GitHub Pages / Cloudflare Pages、手机安装成 PWA 的步骤见 [`docs/deploy.md`](docs/deploy.md)。

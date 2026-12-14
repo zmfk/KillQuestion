@@ -2,12 +2,34 @@ import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { readCloudEnv, isSupabaseConfigured } from '../config';
 import { CloudError } from '../types';
 import type {
+  CloudAdminApi,
   CloudProvider,
   CloudSnapshot,
   CloudUser,
+  InviteCode,
 } from '../types';
+import { generateInviteCode } from '../../core/invite';
 
 const TABLE = 'kq_snapshots';
+const INVITE_TABLE = 'invite_codes';
+
+interface InviteRow {
+  code: string;
+  created_at: string;
+  expires_at: string | null;
+  used_by: string | null;
+  note: string | null;
+}
+
+function toInvite(row: InviteRow): InviteCode {
+  return {
+    code: row.code,
+    createdAt: Date.parse(row.created_at) || 0,
+    expiresAt: row.expires_at ? Date.parse(row.expires_at) || null : null,
+    usedBy: row.used_by,
+    note: row.note ?? '',
+  };
+}
 
 function toUser(user: User): CloudUser {
   return {
@@ -82,7 +104,7 @@ export class SupabaseCloudProvider implements CloudProvider {
     return toUser(data.user);
   }
 
-  async signUp(email: string, password: string): Promise<CloudUser> {
+  async signUp(email: string, password: string, invite?: string): Promise<CloudUser> {
     const client = await this.getClient();
     const redirectTo =
       typeof window === 'undefined'
@@ -91,7 +113,11 @@ export class SupabaseCloudProvider implements CloudProvider {
     const { data, error } = await client.auth.signUp({
       email,
       password,
-      options: redirectTo ? { emailRedirectTo: redirectTo } : undefined,
+      options: {
+        emailRedirectTo: redirectTo,
+        // 服务端 auth.users 的触发器会核对这个值：没有它注册会直接被拒
+        data: invite ? { invite } : undefined,
+      },
     });
     if (error) throw new CloudError(error.message, error.name);
     if (!data.user) throw new CloudError('注册成功但没有返回用户信息');
@@ -100,6 +126,43 @@ export class SupabaseCloudProvider implements CloudProvider {
     }
     return toUser(data.user);
   }
+
+  /** 管理员面板用的三个操作；权限全在服务端（RLS + is_admin()），这里只是调用方 */
+  readonly admin: CloudAdminApi = {
+    isAdmin: async () => {
+      const client = await this.getClient();
+      const { data, error } = await client.rpc('is_admin');
+      if (error) throw new CloudError(error.message, error.code);
+      return data === true;
+    },
+    listInvites: async (limit = 50) => {
+      const client = await this.getClient();
+      const { data, error } = await client
+        .from(INVITE_TABLE)
+        .select('code, created_at, expires_at, used_by, note')
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      if (error) throw new CloudError(error.message, error.code);
+      return ((data ?? []) as InviteRow[]).map(toInvite);
+    },
+    createInvite: async ({ days, note = '' }) => {
+      const client = await this.getClient();
+      const { data: current, error: userError } = await client.auth.getUser();
+      if (userError) throw new CloudError(userError.message, userError.name);
+      const owner = current.user;
+      if (!owner) throw new CloudError('要先登录才能生成邀请码');
+      const code = generateInviteCode();
+      const expiresAt =
+        days > 0 ? new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString() : null;
+      const { data, error } = await client
+        .from(INVITE_TABLE)
+        .insert({ code, created_by: owner.id, expires_at: expiresAt, note })
+        .select('code, created_at, expires_at, used_by, note')
+        .single();
+      if (error) throw new CloudError(error.message, error.code);
+      return toInvite(data as InviteRow);
+    },
+  };
 
   async signOut(): Promise<void> {
     const client = await this.getClient();

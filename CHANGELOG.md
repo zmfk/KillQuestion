@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 未发布
+
+- **注册改成邀请制（可选）：管理员发码，别人自己注册**：之前站点一公开，谁都能注册一个账号往自己那行写数据。现在 `supabase/schema.sql` 末尾多了一段可选 SQL：`app_admins` 表 + `is_admin()` + `invite_codes` 表 + `auth.users` 上的 BEFORE INSERT 触发器。没带有效邀请码的注册会在数据库层被拒，前端把 Supabase 那句 `Database error saving new user` 翻成「邀请码无效、已用过或已过期」。账号页注册时多一个邀请码输入框（带空格/短横线/全角/大写都认）；新增 `#/admin` 页：管理员生成一次性邀请码（可设有效期、写备注）、看每张码是被谁用掉的，支持一键复制。管理员身份只决定「谁能注册」，读不到别人的备份 —— `kq_snapshots` 的 RLS 没动。LeanCloud 没有对应的服务端钩子，那边继续用控制台管用户。新增 13 项邀请码单测。
+
 ## 1.0.4
 
 - **安卓安装包改由 CI 出，版本号只认 package.json**：本机打 APK 得先下 264 MB 的 Gradle 发行包，而 `services.gradle.org` 在这边会跳到 github.com，根本解不出来，只能换镜像；把这件事搬进 CI —— `.github/workflows/android.yml` 在 Actions 页面点一次、或推一个 `v*` 的 tag 就出一份 debug APK，tag 触发时顺带挂到该 tag 的 Release 上，产物名带版本号，云同步配置沿用 Pages 那套 Variables（没配就退回公开的 supabase publishable key）。同时把版本号的唯一来源定成 `package.json`：`android/app/build.gradle` 原来写死 `versionName "1.0"` / `versionCode 1`，`package.json` 已经走到 1.0.3，装到手机上的应用版本永远是旧的，也对不上 Release；现在 versionName 直接读 `package.json`，versionCode 按 semver 推（1.0.4 → 10004），每次发版单调递增、不用再手改第二处。顺带修掉 `android/gradlew` 在仓库里是 100644 的问题（没有执行位，CI 上 `./gradlew` 会 permission denied），改成 100755 并用 `.gitattributes` 把它的换行钉成 LF。

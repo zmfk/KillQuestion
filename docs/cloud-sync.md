@@ -93,8 +93,35 @@ grant select, insert, update, delete on public.kq_snapshots to authenticated;
 然后：
 
 1. Authentication → Providers → Email 开启；
-2. 测试阶段可以在 Authentication → Settings 关闭 “Confirm email”，否则注册后要先点邮件；
-3. 如果要公开使用，配置自定义 SMTP，避免 Supabase 默认邮件额度/送达率问题。
+2. 测试阶段可以在 Authentication → Settings 关闭 "Confirm email"，否则注册后要先点邮件；
+3. 如果要公开使用，配置自定义 SMTP，避免 Supabase 默认邮件额度/送达率问题；
+4. 如果要「只让拿到邀请码的人注册」，再执行同一份 `supabase/schema.sql` 末尾那段，见下一节。
+
+## 邀请制注册（管理员发号）
+
+默认这套是允许自助注册的 —— 谁拿到站点地址都能注册一个账号，然后往自己那行写数据。要关掉这个口子、改成「管理员发码，别人自己注册」：
+
+1. **先把自己注册进去**（或 Supabase Dashboard → Authentication → Add user）。别先建触发器，不然自己也被拦在门外；
+2. 在 SQL Editor 执行 `supabase/schema.sql` 末尾那段：`app_admins` / `is_admin()` / `invite_codes` / `auth.users` 上的 `kq_guard_signup` 触发器；
+3. 把自己写进管理员表：
+
+   ```sql
+   insert into public.app_admins (user_id)
+   select id from auth.users where email = 'you@example.com'
+   on conflict (user_id) do nothing;
+   ```
+
+4. 重新登录一次，打开 `#/admin`，生成邀请码发出去。
+
+规则与边界：
+
+- **管理员只发码，不掌握别人的密码**。码一次性、可设有效期（`0` = 永久），用过就绑定那个账号；
+- 码在库里只存规整形态（小写字母 + 数字），界面展示时每 4 位加短横线；用户输入带空格、短横线、大写、全角都认；
+- 校验在数据库层：`auth.users` 的 BEFORE INSERT 触发器核对 `raw_user_meta_data->>'invite'`，没有有效码直接拒绝。前端只是把 Supabase 那句没信息量的 `Database error saving new user` 翻成「邀请码无效、已用过或已过期」；
+- 触发器**只拦 INSERT**，改邮箱、刷新会话不受影响；
+- 用 service_role（Admin API）建的号可以在 `app_metadata` 里写 `admin_created: true` 跳过校验，方便以后写脚本批量开号；
+- 撤回权限：`delete from public.app_admins where user_id = '...'`；
+- 套餐支持 Auth Hooks（Before User Created）时也可以用 hook 代替触发器；触发器方案在所有套餐都能用。
 
 ## LeanCloud 初始化
 
@@ -129,6 +156,8 @@ grant select, insert, update, delete on public.kq_snapshots to authenticated;
 ## 安全与限制
 
 - Supabase 用 RLS 保证用户只能读写自己的行；LeanCloud 用 ACL + Class 权限；
+- **邀请码只决定「谁能注册」，不改变数据边界**：开了管理员也一样，管理员读不到别人的备份 —— `kq_snapshots` 的策略仍然是 `auth.uid() = user_id`；
+- 前端只放 `anon key` / `AppKey`，`service_role` / `MasterKey` 永远留在服务端；
 - 免费额度会限流/暂停（Supabase 免费项目 1 周不活跃会暂停；LeanCloud 开发版 3 万 API/天、3 并发）；
 - 免费版没有可靠自动备份，重要数据仍要定期“导出备份”；
 - 不要把题库/答题数据发给不可信第三方；公开运营时补隐私政策和账号删除入口。

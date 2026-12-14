@@ -4,6 +4,7 @@ import { createCloudProvider } from '../cloud';
 import type { CloudProvider, CloudSnapshot, CloudUser } from '../cloud/types';
 import { toErrorMessage } from '../cloud/types';
 import { applyCloudSnapshot, createLocalSnapshot, snapshotSummary } from '../cloud/snapshot';
+import { friendlySignUpError } from '../core/invite';
 import { useQuiz } from './quiz';
 
 const AUTO_SYNC_KEY = 'killquestion.cloud.autosync';
@@ -65,7 +66,7 @@ interface CloudState {
 
   init: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<void>;
+  signUp: (email: string, password: string, invite?: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshRemote: () => Promise<void>;
   /** 登录后自动拉取/合并/上传；autoSync 关闭时只刷新云端信息 */
@@ -161,12 +162,12 @@ export const useCloud = create<CloudState>((set, get) => ({
     }
   },
 
-  signUp: async (email, password) => {
+  signUp: async (email, password, invite) => {
     const provider = get().provider;
     if (!provider) return;
     set({ busy: true, error: null, notice: null });
     try {
-      const user = await provider.signUp(email.trim(), password);
+      const user = await provider.signUp(email.trim(), password, invite);
       set({
         user,
         lastSyncAt: readLastSync(provider.id, user.id),
@@ -174,7 +175,7 @@ export const useCloud = create<CloudState>((set, get) => ({
       });
       await get().syncAfterLogin();
     } catch (error) {
-      set({ busy: false, error: toErrorMessage(error) });
+      set({ busy: false, error: friendlySignUpError(toErrorMessage(error)) });
     }
   },
 

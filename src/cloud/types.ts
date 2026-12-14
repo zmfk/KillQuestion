@@ -23,6 +23,28 @@ export interface CloudCapabilities {
   oauth: string[];
 }
 
+/** 一张邀请码（管理员发给自己人用；能不能读写在 Supabase 的 RLS 里） */
+export interface InviteCode {
+  code: string;
+  /** 毫秒时间戳 */
+  createdAt: number;
+  /** null = 永久有效 */
+  expiresAt: number | null;
+  /** 已经用它注册成功的用户 id；null = 还没用 */
+  usedBy: string | null;
+  note: string;
+}
+
+/**
+ * 管理员能力。不是每家都支持：LeanCloud 没有对应的注册闸门，就不挂这个属性。
+ * 「谁是管理员」由服务端决定（public.is_admin()），前端只拿来决定要不要显示面板。
+ */
+export interface CloudAdminApi {
+  isAdmin(): Promise<boolean>;
+  listInvites(limit?: number): Promise<InviteCode[]>;
+  createInvite(input: { days: number; note?: string }): Promise<InviteCode>;
+}
+
 export interface CloudProvider {
   id: CloudProviderId;
   label: string;
@@ -32,8 +54,11 @@ export interface CloudProvider {
   getCurrentUser(): Promise<CloudUser | null>;
   onAuthChange(callback: (user: CloudUser | null) => void): () => void;
   signIn(email: string, password: string): Promise<CloudUser>;
-  signUp(email: string, password: string): Promise<CloudUser>;
+  /** invite 只有开了注册闸门的后端才用得上；没有就不传 */
+  signUp(email: string, password: string, invite?: string): Promise<CloudUser>;
   signOut(): Promise<void>;
+  /** 支持邀请码的后端才有；页面据此决定显不显示管理入口 */
+  admin?: CloudAdminApi;
   loadSnapshot(userId: string): Promise<CloudSnapshot | null>;
   saveSnapshot(userId: string, snapshot: CloudSnapshot): Promise<void>;
 }
