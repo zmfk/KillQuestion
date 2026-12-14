@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useCloud } from '../store/cloud';
 import styles from './Layout.module.css';
 
 const NAV = [
@@ -11,6 +12,9 @@ const NAV = [
   { to: '/account', label: '账号' },
 ];
 
+/** 管理员才多出来的那一项；不是管理员时导航跟以前一模一样 */
+const ADMIN_NAV = { to: '/admin', label: '发号' };
+
 function getTheme(): 'light' | 'dark' {
   const saved = localStorage.getItem('killquestion.theme');
   if (saved === 'dark' || saved === 'light') return saved;
@@ -19,6 +23,8 @@ function getTheme(): 'light' | 'dark' {
 
 export function Layout() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const isAdmin = useCloud((s) => s.isAdmin);
+  const nav = isAdmin ? [...NAV, ADMIN_NAV] : NAV;
   const location = useLocation();
 
   useEffect(() => {
@@ -50,7 +56,7 @@ export function Layout() {
             </span>
           </Link>
           <nav className={styles.nav}>
-            {NAV.map((item) => (
+            {nav.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}

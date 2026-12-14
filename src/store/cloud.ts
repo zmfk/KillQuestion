@@ -55,6 +55,8 @@ interface CloudState {
   configured: boolean;
   provider: CloudProvider | null;
   user: CloudUser | null;
+  /** 当前账号是不是管理员：null = 不知道（没登录 / 云端不支持 / 查询失败） */
+  isAdmin: boolean | null;
   loading: boolean;
   busy: boolean;
   error: string | null;
@@ -93,11 +95,28 @@ function clearAutoTimer(): void {
   autoTimer = null;
 }
 
+/**
+ * 问一句「这个账号是不是管理员」。查不到就当不知道（null），界面据此不显示管理入口 ——
+ * 宁可少显示一个按钮，也不要把入口给错人。真正的权限在服务端，这里只决定要不要渲染。
+ */
+async function computeIsAdmin(
+  provider: CloudProvider | null,
+  user: CloudUser | null,
+): Promise<boolean | null> {
+  if (!provider?.admin || !user) return null;
+  try {
+    return await provider.admin.isAdmin();
+  } catch {
+    return null;
+  }
+}
+
 export const useCloud = create<CloudState>((set, get) => ({
   initialized: false,
   configured: false,
   provider: null,
   user: null,
+  isAdmin: null,
   loading: false,
   busy: false,
   error: null,
@@ -118,16 +137,20 @@ export const useCloud = create<CloudState>((set, get) => ({
     // 云同步要用本地题库/进度，先确保本地 boot 完成（重复调用是幂等的）
     useQuiz.getState().boot();
     provider.onAuthChange((user) => {
-      set({ user });
+      // 先清掉：换账号时上一个账号的管理员身份绝不能留在界面上
+      set({ user, isAdmin: null });
       if (!user) {
         loginSyncUser = null;
         set({ remote: null, remoteLoaded: false, lastSyncAt: null });
+      } else {
+        void computeIsAdmin(provider, user).then((value) => set({ isAdmin: value }));
       }
     });
     try {
       const user = await provider.getCurrentUser();
       set({
         user,
+        isAdmin: await computeIsAdmin(provider, user),
         loading: false,
         lastSyncAt: user ? readLastSync(provider.id, user.id) : null,
       });
@@ -155,7 +178,11 @@ export const useCloud = create<CloudState>((set, get) => ({
     set({ busy: true, error: null, notice: null });
     try {
       const user = await provider.signIn(email.trim(), password);
-      set({ user, lastSyncAt: readLastSync(provider.id, user.id) });
+      set({
+        user,
+        isAdmin: await computeIsAdmin(provider, user),
+        lastSyncAt: readLastSync(provider.id, user.id),
+      });
       await get().syncAfterLogin();
     } catch (error) {
       set({ busy: false, error: toErrorMessage(error) });
@@ -170,6 +197,7 @@ export const useCloud = create<CloudState>((set, get) => ({
       const user = await provider.signUp(email.trim(), password, invite);
       set({
         user,
+        isAdmin: await computeIsAdmin(provider, user),
         lastSyncAt: readLastSync(provider.id, user.id),
         notice: '注册成功。如果开启了邮箱验证，请先查收验证邮件再登录。',
       });
@@ -187,7 +215,7 @@ export const useCloud = create<CloudState>((set, get) => ({
     try {
       await provider.signOut();
       loginSyncUser = null;
-      set({ user: null, remote: null, remoteLoaded: false, lastSyncAt: null, busy: false });
+      set({ user: null, isAdmin: null, remote: null, remoteLoaded: false, lastSyncAt: null, busy: false });
     } catch (error) {
       set({ busy: false, error: toErrorMessage(error) });
     }

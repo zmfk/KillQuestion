@@ -18,6 +18,7 @@ export function AccountPage() {
   const initialized = useCloud((s) => s.initialized);
   const provider = useCloud((s) => s.provider);
   const user = useCloud((s) => s.user);
+  const isAdmin = useCloud((s) => s.isAdmin);
   const loading = useCloud((s) => s.loading);
   const busy = useCloud((s) => s.busy);
   const error = useCloud((s) => s.error);
@@ -267,6 +268,22 @@ VITE_SUPABASE_ANON_KEY=...`}</pre>
               </div>
             </div>
           </section>
+
+          {isAdmin && (
+            <section className={styles.card}>
+              <div className={styles.cardHead}>
+                <div>
+                  <h2>管理员</h2>
+                  <p className={styles.hint}>
+                    这个部署是邀请制：别人注册要填你发出的码，一张码用一次就作废。
+                  </p>
+                </div>
+                <Link className="btn btnPrimary" to="/admin">
+                  邀请码管理
+                </Link>
+              </div>
+            </section>
+          )}
 
           <section className={styles.card}>
             <div className={styles.cardHead}>

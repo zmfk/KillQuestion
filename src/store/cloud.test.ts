@@ -212,3 +212,86 @@ describe('注册要带邀请码', () => {
     expect(useCloud.getState().busy).toBe(false);
   });
 });
+
+describe('管理员身份跟着登录态走', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    snapshotMocks.createLocalSnapshot.mockReturnValue({
+      payload: 'kq1:local',
+      updatedAt: 200,
+      device: '电脑',
+    });
+    snapshotMocks.applyCloudSnapshot.mockReturnValue({ mode: 'replace' });
+    snapshotMocks.snapshotSummary.mockReturnValue({ bank: { meta: { title: '测试题库' } } });
+    useQuiz.setState({ index: null, progress: emptyProgress(), session: null });
+    useCloud.setState({
+      provider: null,
+      user: null,
+      isAdmin: null,
+      autoSync: false,
+      busy: false,
+      error: null,
+      notice: null,
+      remote: null,
+      remoteLoaded: false,
+      lastSyncAt: null,
+    });
+  });
+
+  function withAdmin(isAdmin: boolean) {
+    return fakeProvider({
+      admin: {
+        isAdmin: vi.fn().mockResolvedValue(isAdmin),
+        listInvites: vi.fn().mockResolvedValue([]),
+        createInvite: vi.fn(),
+      },
+    });
+  }
+
+  it('是管理员 → 登录后 isAdmin 为 true（导航据此多出「发号」）', async () => {
+    useCloud.setState({ provider: withAdmin(true) });
+
+    await useCloud.getState().signIn('a@example.com', '123456');
+
+    expect(useCloud.getState().isAdmin).toBe(true);
+  });
+
+  it('不是管理员 → false；退出登录后回 null，按钮不能留在界面上', async () => {
+    useCloud.setState({ provider: withAdmin(false) });
+
+    await useCloud.getState().signIn('a@example.com', '123456');
+    expect(useCloud.getState().isAdmin).toBe(false);
+
+    await useCloud.getState().signOut();
+    expect(useCloud.getState().isAdmin).toBeNull();
+  });
+
+  it('云端没有管理能力（LeanCloud）→ null，不显示入口也不报错', async () => {
+    const leancloud = fakeProvider();
+    delete leancloud.admin;
+    useCloud.setState({ provider: { ...leancloud, id: 'leancloud', label: 'LeanCloud' } });
+
+    await useCloud.getState().signIn('a@example.com', '123456');
+
+    expect(useCloud.getState().isAdmin).toBeNull();
+    expect(useCloud.getState().error).toBeNull();
+  });
+
+  it('查询管理员身份失败时当作「不知道」，不影响登录本身', async () => {
+    useCloud.setState({
+      provider: fakeProvider({
+        admin: {
+          isAdmin: vi.fn().mockRejectedValue(new Error('network down')),
+          listInvites: vi.fn().mockResolvedValue([]),
+          createInvite: vi.fn(),
+        },
+      }),
+    });
+
+    await useCloud.getState().signIn('a@example.com', '123456');
+
+    expect(useCloud.getState().user).toEqual(USER);
+    expect(useCloud.getState().isAdmin).toBeNull();
+  });
+});
