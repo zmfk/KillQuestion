@@ -148,3 +148,19 @@
 顺带三个好处：管理员不掌握别人的密码，不用承担「初始密码泄露」的责任；码可以设有效期、用一次就作废；以后要加批量开号，用 Admin API 建号时在 `app_metadata` 写 `admin_created: true` 就能跳过校验。
 
 代价是「管理员」这个身份只能决定谁能注册，不能顺手读别人的备份——`kq_snapshots` 的 RLS 仍然是 `auth.uid() = user_id`。管理员特权被人惦记时，这个边界比「管理员啥都能看」安全得多。
+
+## 每次改动都走一遍「提交 → 发版」
+
+不攒着下次一起发。理由很实际：`main` 一推就同时更新 GitHub Pages 和 APK，若 `main` 长期领先最后一个 tag，线上跑的东西就没有版本号，出了问题说不清是哪一版，也没有可以回退的点。
+
+四步固定下来，前两步有脚本：
+
+1. `npm run release:patch`（要加功能就 `release:minor`）：版本号 +1，`CHANGELOG` 的「## 未发布」改成本次版本号。脚本会检查这一节不是空的——空着就不许发；
+2. `npm run verify`：typecheck → 测试 → 构建 → 发布守卫；
+3. `git add -A` → `git commit -m "chore(release): x.y.z"` → `git tag -a vx.y.z -F <说明>`；
+4. `git push origin main vx.y.z`：CI、Pages、Android APK 三条流水线一起跑，tag 会自动生成带 APK 的 Release。
+
+「## 未发布」的写法：一条一条写**这次改掉的具体问题**——现象 → 原因 → 现在怎么做 → 实测/测试数。只写「优化了逻辑」等于没写，下次自己也看不懂。
+
+代码提交和版本提交分开：`feat:` / `fix:` 那次只放代码与测试，`chore(release):` 只放版本号和 CHANGELOG 定版。这样 `git log` 一眼能看出「这次发了什么」。
+

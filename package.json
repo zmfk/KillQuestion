@@ -19,6 +19,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check:release": "node scripts/check_release.mjs",
+    "release:patch": "node scripts/release.mjs patch",
+    "release:minor": "node scripts/release.mjs minor",
+    "release:major": "node scripts/release.mjs major",
     "verify": "npm run typecheck && npm test && npm run build && npm run check:release"
   },
   "dependencies": {
