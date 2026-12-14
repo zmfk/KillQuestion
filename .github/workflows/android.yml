@@ -38,14 +38,20 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      # ubuntu-latest 自带 Android SDK 与 sdkmanager，只补 compileSdk 37 那个平台包，
-      # build-tools 交给 AGP 自己下。不用 android-actions/setup-android@v3：它还挂在
-      # Node 20 上，被强制跑在 Node 24 上会直接挂（v1.0.4 第一次跑就死在这一步）。
-      - name: 装 Android 37 平台
+      # ubuntu-latest 自带 Android SDK，但 sdkmanager 不一定在 PATH 里（第一版直接
+      # 调 sdkmanager 就 127 了），所以自己按 ANDROID_HOME/cmdline-tools 找一遍。
+      # 找不到、或者仓库里还没有 platforms;android-37 都无所谓：AGP 会自己下，
+      # 这一步只是把「自动下载」变成「提前装好」，失败了也别拦着后面的构建。
+      - name: 补 compileSdk 37 平台
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platforms;android-37"
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKM=$(ls -d "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)
+          echo "SDK=$SDK"
+          echo "sdkmanager=${SDKM:-<找不到，交给 AGP>}"
+          if [ -n "$SDKM" ]; then
+            yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+            "$SDKM" --install "platforms;android-37" || echo "::warning::sdkmanager 没装上 android-37，交给 AGP 自动下载"
+          fi
 
       - run: npm ci
       - run: npm run build
