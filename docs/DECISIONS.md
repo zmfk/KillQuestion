@@ -176,3 +176,29 @@
 
 宽严之间的取舍一律按这个方向：**宁可让一道题判严，也不要让它悄悄判宽**。
 
+## APK 用固定的发布密钥签名
+
+之前 CI 出的是 debug 包，而 `android/app/build.gradle` 没配 `signingConfig`：每次 GitHub runner 都会现生成一把 debug keystore。安卓只允许「同签名」的包覆盖安装，于是每次发版签名都变，新版装不上旧版，只能卸载重装——本地题库和进度一起没（除非已经云同步）。
+
+现在生成一把固定的发布密钥，`.jks` 与本机口令放在 `android/releases/keystore/`（已 git 忽略），CI 通过四个 GitHub Secrets 拿到它：
+
+| Secret | 内容 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | `.jks` 文件的 base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 口令 |
+| `ANDROID_KEY_ALIAS` | `killquestion` |
+| `ANDROID_KEY_PASSWORD` | key 口令（PKCS12 与上面同一个） |
+
+`.github/workflows/android.yml` 缺任意一个 secret 就直接失败，**不退回随机 debug 签名**——那样发出去的包看着一样，装不上去的时候很难查。本地 `assembleRelease` 没设环境变量会得到 unsigned 包，同样是故意的。密钥和口令必须自己另外备份：丢了以后新版本永远覆盖不了已装的旧版。
+
+## 检查更新只提示，不静默安装
+
+安卓安装包不经过应用商店，系统不会自动更新。做法是在页脚显示版本号（唯一来源仍是 `package.json`，构建时注入），并「检查更新」：读 `https://api.github.com/repos/zmfk/KillQuestion/releases/latest`，拿 `tag_name` 与当前版本比 semver。
+
+- 安卓端启动时每天最多自动查一次（匿名 GitHub API 每小时限 60 次，按设备 24 小时节流），右下角提示新版本并给 APK 下载链接；
+- 网页版不自动查，页脚点按钮即可，发现新版只提示「刷新页面」（PWA 的 service worker 本来就会自动接管）；
+- 不自动下载、不应用内拉起安装：那要新增原生插件和 `REQUEST_INSTALL_PACKAGES` 权限，而且安卓仍会弹「允许安装未知应用」，体验省不了几步，攻击面反而更大；
+- 没有更新时静默失败（没网、限流），手动点才把原因写到页脚。
+
+前提是上一条的固定签名：否则就算下载了新 APK 也覆盖安装不上。
+

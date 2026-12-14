@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 未发布
+
+- **安卓 APK 支持「检查更新」，页脚有版本号**：APK 把网页产物打包进安装包，GitHub Pages 更新后手机端还是旧代码，只能自己去 Actions / Release 翻新包，也看不出装的是哪一版。现在构建时把 `package.json` 的版本号注入前端，页脚显示 `KillQuestion vX.Y.Z` 并有「检查更新」：读 GitHub 最新 Release 的 tag 与当前版本按 semver 比较；安卓端启动时每天最多自动查一次（避免刷光匿名 GitHub API 每小时 60 次的额度），有新版时底部提示并给出 APK 下载链接；网页版只在点按钮时查，有新版提示刷新页面；不自动下载、不应用内拉起安装（要原生插件与安装权限，也省不掉系统的「允许安装未知应用」确认）。新增 11 项更新逻辑测试 + 7 项页脚组件测试。
+
+- **APK 改用固定发布密钥签名，新版才能覆盖安装旧版**：之前 CI 出 debug 包且没配 `signingConfig`，每个 GitHub runner 现场生成一把 debug keystore，**每次发版签名都不同**，安卓只能卸载旧版再装新包——本地题库与进度一起丢（除非已云同步）。现在本机生成固定发布密钥（`android/releases/keystore/`，已 git 忽略），CI 用 4 个 GitHub Secrets（`ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`）解出密钥并 `assembleRelease`，缺 secret 直接失败、不退回随机 debug 签名；产物改名 `KillQuestion-<版本>.apk`，构建后用 `apksigner verify` 校验签名再挂 Release。版本号唯一来源仍是 `package.json`（1.1.0 → versionCode 10100）。**首次使用要先在仓库配好这四个 Secrets**，步骤见 `docs/native-android.md`。
+
+- 文档：`docs/native-android.md` 补「发布签名」「更新检查」「本地 release 构建」；`docs/DECISIONS.md` 记录「固定发布密钥」「检查更新只提示不静默安装」两条取舍；README 同步。
+
 ## 1.0.8
 
 - **明确不拆「中文名 + 缩写」连写的答案**（`程序计数器PC` 这种）：能拆的判据只有「结尾是 2–5 个大写字母」，`存储器芯片`、`控制器芯片` 这类正常词会被误切，而且一旦切错就是**本该判错的题被判对**，用户还看不出为什么。代价只是少数连写题要原样输入（这本来就能命中），或者打带空格的 `程序计数器 PC`（1.0.7 已认）。结论写进 `docs/DECISIONS.md`，没有改代码。

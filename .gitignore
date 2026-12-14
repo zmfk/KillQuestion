@@ -28,6 +28,8 @@ test-results/
 *.key
 key.properties
 google-services.json
+# 安卓发布签名：密钥、口令、base64 备份都只在本机（CI 用 GitHub Secrets）
+/android/releases/keystore/
 
 # 原始资料：PDF 原件与从 PDF 提取的全文都不进仓库
 # 注意：这里必须写「/input/」而不是「input/」——不带前导斜杠的规则会匹配任意层级，

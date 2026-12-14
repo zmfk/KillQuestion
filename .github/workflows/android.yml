@@ -1,7 +1,8 @@
 name: Android APK
 
 # 出安卓安装包：Actions 页面手点一次，或者推一个 v* 的 tag 自动出（tag 触发时顺带挂到 Release 上）。
-# 只出 debug 包 —— release 包要签名密钥，仓库里不该有，真发版时在本地用 keystore 签。
+# 产物是固定密钥签名的 release APK，能覆盖安装旧版；密钥与口令放在仓库 Secrets，
+# 不进 Git（见 docs/native-android.md 的「发布签名」一节）。缺 secrets 直接失败，不退回随机 debug 签名。
 on:
   workflow_dispatch:
   push:
@@ -12,7 +13,7 @@ permissions:
 
 jobs:
   apk:
-    name: 构建 debug APK
+    name: 构建 release APK
     runs-on: ubuntu-latest
     # 云同步配置与 Pages 工作流同一套：仓库 Variables 优先，没配就退回公开的 supabase publishable key。
     # 保证手机上和网页上登录的是同一个库，不用在 CI 里额外存一份 secret。
@@ -23,8 +24,32 @@ jobs:
       VITE_LEANCLOUD_APP_ID: ${{ vars.VITE_LEANCLOUD_APP_ID }}
       VITE_LEANCLOUD_APP_KEY: ${{ vars.VITE_LEANCLOUD_APP_KEY }}
       VITE_LEANCLOUD_SERVER_URL: ${{ vars.VITE_LEANCLOUD_SERVER_URL }}
+      # 发布签名（GitHub Secrets）。gradle 只认环境变量，见 android/app/build.gradle
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: 检查签名密钥
+        run: |
+          missing=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::缺少仓库 Secret：$name"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "安卓发布签名必须配齐，否则每次构建签名不同、新版覆盖不了旧版。见 docs/native-android.md"
+            exit 1
+          fi
+
+      - name: 解出签名密钥
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
 
       # 这里必须用 Node 24：@capacitor/cli 的 engines 是 >=24，而且它直接加载
       # capacitor.config.ts（靠 Node 自带的类型剥离），Node 20 会在 cap sync 那一步
@@ -68,17 +93,28 @@ jobs:
 
       - name: 编译 APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --console=plain
+        run: ./gradlew assembleRelease --no-daemon --console=plain
 
       - name: 改成带版本号的文件名
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk \
-             "KillQuestion-${{ steps.version.outputs.value }}-debug.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk \
+             "KillQuestion-${{ steps.version.outputs.value }}.apk"
           ls -lh KillQuestion-*.apk
+
+      - name: 校验签名
+        run: |
+          APK="KillQuestion-${{ steps.version.outputs.value }}.apk"
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(ls "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::warning::找不到 apksigner，跳过签名校验"
+            exit 0
+          fi
+          "$APKSIGNER" verify --print-certs "$APK"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: KillQuestion-${{ steps.version.outputs.value }}-debug
+          name: KillQuestion-${{ steps.version.outputs.value }}
           path: KillQuestion-*.apk
           if-no-files-found: error
           retention-days: 30

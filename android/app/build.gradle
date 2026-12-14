@@ -9,6 +9,20 @@ def appVersionCode = (semverParts[0] as int) * 10000 +
         (semverParts[1] as int) * 100 +
         ((semverParts.size() > 2 ? semverParts[2] : '0').replaceAll(/[^0-9].*$/, '') as int)
 
+// 发布签名。以前 release 构建没配 signingConfig，CI 每次生成的 debug keystore
+// 签名都不一样，新版 APK 只能卸载旧版再装（本地数据一起没）。现在统一用固定
+// 的发布密钥：密钥与口令由环境变量传入（CI 来自 GitHub Secrets），不进仓库。
+// 四个变量缺一个就不配签名，本地 assembleRelease 会得到 unsigned 包（装不上），
+// 这是故意的——绝不偷偷退回随机 debug 密钥。
+def releaseKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+def releaseStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def releaseKeyAlias = System.getenv('ANDROID_KEY_ALIAS')
+def releaseKeyPassword = System.getenv('ANDROID_KEY_PASSWORD')
+def releaseSigningReady = releaseKeystorePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+if (releaseKeystorePath && !file(releaseKeystorePath).exists()) {
+    throw new GradleException("ANDROID_KEYSTORE_PATH 指向的文件不存在：${releaseKeystorePath}")
+}
+
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
@@ -31,10 +45,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (releaseSigningReady) {
+            release {
+                storeFile file(releaseKeystorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (releaseSigningReady) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

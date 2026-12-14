@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useCloud } from '../store/cloud';
+import { UpdateNotice } from './UpdateNotice';
 import styles from './Layout.module.css';
 
 const NAV = [
@@ -77,6 +78,7 @@ export function Layout() {
       </main>
       <footer className={styles.footer}>
         <span>本地优先 · 可登录同步 · 断网也能刷</span>
+        <UpdateNotice currentVersion={__APP_VERSION__} />
       </footer>
     </div>
   );

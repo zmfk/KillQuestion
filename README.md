@@ -74,7 +74,7 @@ VITE_SUPABASE_ANON_KEY=...
 
 部署到 GitHub Pages / Cloudflare Pages、手机安装成 PWA 的步骤见 [`docs/deploy.md`](docs/deploy.md)。
 
-想要真正安装的 Android App（APK），用 Capacitor 壳构建，见 [`docs/native-android.md`](docs/native-android.md)。iOS 需要 macOS + Xcode。
+想要真正安装的 Android App（APK），用 Capacitor 壳构建，见 [`docs/native-android.md`](docs/native-android.md)。iOS 需要 macOS + Xcode。APK 页脚显示版本号和「检查更新」：安卓端每天自动查一次 GitHub Release，有新版就给 APK 下载链接（覆盖安装，数据保留）；签名密钥与 Secrets 配置也在这篇文档里。
 
 > 前端只能放 `anon key` / `AppKey`，不要把 Supabase `service_role` 或 LeanCloud `MasterKey` 写进 `VITE_*`。
 
@@ -229,6 +229,8 @@ npm run verify     # typecheck + test + build + 发布守卫，一条命令过�
 判据用的是「结构」而不是「某几道题的文字」——把题干写进检查脚本，等于又把题目塞回仓库。
 
 部署：推送到 `main` 后 `.github/workflows/pages.yml` 会跑测试、构建并发布到 GitHub Pages。构建用 `base: './'` + `HashRouter`，所以子路径下刷新不会 404。
+
+安卓 APK：推 tag 后 `.github/workflows/android.yml` 构建固定密钥签名的 release APK 并挂到 Release；签名材料来自仓库 Secrets（`ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`），缺一个就直接失败，配置方法见 [`docs/native-android.md`](docs/native-android.md)。
 
 ### 解析这一层是怎么做的
 
