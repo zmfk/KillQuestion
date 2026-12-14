@@ -11,6 +11,7 @@
 
 环境：
 
+- Node.js 24+（`@capacitor/cli` 的 engines 就是 `>=24`；它直接加载 `capacitor.config.ts`，靠 Node 自带的类型剥离，Node 20 会在 `cap sync` 那一步直接报错退出）
 - Android Studio（含 JDK 21）
 - Android SDK Platform 37 / Build Tools 36+
 - 项目路径尽量不要有中文；当前 Windows 中文路径通过 `android.overridePathCheck=true` 兼容

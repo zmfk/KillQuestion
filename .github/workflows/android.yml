@@ -26,9 +26,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 这里必须用 Node 24：@capacitor/cli 的 engines 是 >=24，而且它直接加载
+      # capacitor.config.ts（靠 Node 自带的类型剥离），Node 20 会在 cap sync 那一步
+      # 直接退出 1。网页构建用的 ci.yml 仍是 20，两边需求不一样。
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       # 本机用的是 Android Studio 自带的 JBR 21，这里对齐同一代 JDK，免得 CI 与本地行为不一致
