@@ -99,3 +99,6 @@ jobs:
         with:
           files: artifacts/**/*.apk
           fail_on_unmatched_files: true
+          # 不给正文的话 Release 页只有一行标题，正文让 GitHub 按提交自动生成；
+          # 1.0.4 那次还是空的（这行是发完之后补的，从下一个 tag 起生效）。
+          generate_release_notes: true
