@@ -7,7 +7,7 @@
  *   一、填空题   题干里留「（ ）」表示空位，答案行以「答：」开头
  *   二、选择题   选项 A. B. C. D.，答案行以「正确答案：」开头，多字母即多选
  *   三、判断题   题干后接答案行，值认 √ / × / 对 / 错 / 正确 / 错误（附件 3 没有这一节，别的题库很常见）
- *   四、简答题   「答：」后面整段就是答案
+ *   四、简答题   「答：」后面整段就是答案；没有「答：」时认 ①②/(1) 或「术语：说明」多行列表
  *   五、论述题   【材料】+ 若干小问 +【答案】+ 分问答案
  *
  * 排版造成的脏活（PDF 把答案挤到选项行尾、选项粘连、页眉页脚）都在这里吸收掉。
@@ -46,6 +46,36 @@ const JUDGE_OPTION = /^[A-H][.、．]\s*(?:对|错|正确|错误|√|×|✓|✗|
 const ANSWER_ANCHOR = /^(?:答|解答|答案|正确答案)\s*[：:]/;
 /** 答案不以「答：」开头时的分点写法：①、（一）、(1) */
 const ANSWER_BULLET = /^(?:[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮]|[（(][一二三四五六七八九十\d]{1,3}[）)])/;
+/**
+ * 没有「答：」、也没有 ①② 的简答题，答案常写成「术语：说明」的列表
+ * （Word 的自动项目符号不会进 .docx 文本，所以切出来只剩「同步控制：…」这样的行）。
+ * 只认短标签 + 冒号 + 实质内容。
+ */
+const LABELED_ANSWER_LINE = /^([^：:，,。；;、]{2,16})[：:]\s*\S/;
+/** 这些冒号标签更像题面里的材料/提示，碰到了就不能从这行起算答案 */
+const STEM_LABEL = /^(?:材料|资料|背景|案例|表|图|例|注|备注|提示|要求|问题|步骤)[一二三四五六七八九十\d]*$/;
+/** 题干常见的提问开头，用来确认第一行是一道完整题目，而不是题干中间段 */
+const SHORT_QUESTION_CUE = /^(?:请|试)?(?:简述|试述|论述|说明|比较|分析|概括|阐述|解释|何谓|什么是|为什么|如何|怎样|谈谈|列举|写出|指出|判断)/;
+
+/**
+ * 找不到「答：」也没有 ①/(1) 时，尝试把「题 + 多行『术语：说明』答案」切开。
+ * 条件收紧：题干得像在提问，且至少有两行冒号标签，材料类标签不算，
+ * 免得把「材料一：…/材料二：…」这种题面误当答案。
+ */
+function labeledAnswerStart(lines: string[]): number | null {
+  if (lines.length < 2) return null;
+  const first = lines[0].trim();
+  if (!SHORT_QUESTION_CUE.test(first) && !/[？?]\s*$/.test(first)) return null;
+  let start = -1;
+  let count = 0;
+  for (let i = 1; i < lines.length; i += 1) {
+    const m = LABELED_ANSWER_LINE.exec(lines[i].trim());
+    if (!m || STEM_LABEL.test(m[1].trim())) continue;
+    if (start < 0) start = i;
+    count += 1;
+  }
+  return count >= 2 ? start : null;
+}
 /** 题型别名 → 内部 key。判断题不在这几年的原书里，但别处题库很常见，一起认。 */
 const SECTION_ALIAS: Array<[string, string]> = [
   ['填空题', 'fill'],
@@ -425,6 +455,14 @@ function parseShort(
     if (i > 0) {
       stemLines = lines.slice(0, i);
       ansLines = lines.slice(i);
+    }
+  }
+  // 有些题连 ①② 也没有，直接是一组「术语：说明」的行
+  if (ansLines.length === 0) {
+    const start = labeledAnswerStart(lines);
+    if (start !== null) {
+      stemLines = lines.slice(0, start);
+      ansLines = lines.slice(start);
     }
   }
   return {

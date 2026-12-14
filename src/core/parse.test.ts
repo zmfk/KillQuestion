@@ -443,6 +443,42 @@ describe('带题量标注的小节与「分析与计算题」', () => {
   });
 });
 
+describe('没有「答：」也没有序号分点的简答题', () => {
+  // Word 自带的项目符号不会出现在 .docx 文本里，答案切出来就只剩「术语：说明」几行。
+  // 这段是编出来的示例，不是真实题库内容。
+  const TEXT = [
+    '三、简答题',
+    '29．简述示例方式甲、乙、丙三种控制方式的区别。',
+    '甲方式：所有操作按统一步调完成，实现简单。',
+    '乙方式：没有统一节拍，各部件按需应答，灵活但电路复杂。',
+    '丙方式：两者结合，时间差异大的操作单独处理。',
+  ].join('\n');
+  const parsed = parseBankText(TEXT);
+
+  it('把「术语：说明」的多行答案从题干里切出来', () => {
+    const q = parsed.questions[0];
+    expect(q.type).toBe('short');
+    expect(q.stem).toBe('简述示例方式甲、乙、丙三种控制方式的区别。');
+    expect(q.answerText).toContain('甲方式：');
+    expect(q.answerText).toContain('乙方式：');
+    expect(q.answerText).toContain('丙方式：');
+    expect(q.answerText).not.toContain('三种控制方式的区别');
+  });
+
+  it('题面里的「材料一 / 材料二」不会被误当答案', () => {
+    const text = [
+      '三、简答题',
+      '1．请说明下面两段材料的共同点。',
+      '材料一：示例材料甲。',
+      '材料二：示例材料乙。',
+    ].join('\n');
+    const q = parseBankText(text).questions[0];
+    expect(q.stem).toContain('材料一');
+    expect(q.stem).toContain('材料二');
+    expect(q.answer).toEqual([]);
+  });
+});
+
 describe('连小节标题都没有的题库', () => {
   const PLAIN = [
     '1．示例概念是指（　　）。',
