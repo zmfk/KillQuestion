@@ -20,6 +20,7 @@ export const SECTION_LABEL: Record<string, string> = {
   choice: '选择题',
   judge: '判断题',
   short: '简答题',
+  calc: '计算题',
   essay: '论述题',
 };
 
@@ -41,6 +42,10 @@ const LOOSE_HEADING = /^([^：:（）()]{2,8})\s*[：:]?\s*(?:[（(][^）)]{0,12
 const CHAPTER_HEADING = /^第[一二三四五六七八九十百千零〇\d]+[章节]/;
 /** 「A. 对 / B. 错」式判断题：选项是判断值，不是真正选项 */
 const JUDGE_OPTION = /^[A-H][.、．]\s*(?:对|错|正确|错误|√|×|✓|✗|是|否|[TF])\s*$/i;
+/** 答案行前缀：「答：」「解答：」「答案：」「正确答案：」都认 */
+const ANSWER_ANCHOR = /^(?:答|解答|答案|正确答案)\s*[：:]/;
+/** 答案不以「答：」开头时的分点写法：①、（一）、(1) */
+const ANSWER_BULLET = /^(?:[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮]|[（(][一二三四五六七八九十\d]{1,3}[）)])/;
 /** 题型别名 → 内部 key。判断题不在这几年的原书里，但别处题库很常见，一起认。 */
 const SECTION_ALIAS: Array<[string, string]> = [
   ['填空题', 'fill'],
@@ -51,27 +56,55 @@ const SECTION_ALIAS: Array<[string, string]> = [
   ['简答题', 'short'],
   ['名词解释', 'short'],
   ['问答题', 'short'],
+  ['计算题', 'calc'],
+  ['分析与计算题', 'calc'],
+  ['分析计算题', 'calc'],
+  ['计算分析题', 'calc'],
+  ['综合题', 'calc'],
   ['论述题', 'essay'],
 ];
+
+/**
+ * 「三、简答题（4 题）」「四、分析与计算题」这类标题去掉序号和括注，只留题型名。
+ * 老师编的复习卷几乎都会带「（4 题）」这种标注，删掉才认得出来。
+ */
+function cleanSectionName(name: string): string {
+  return name
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .replace(/^[一二三四五六七八九十百]+[、.．]\s*/, '')
+    .replace(/[\s　]+/g, '')
+    .replace(/[：:。.、]+$/, '')
+    .trim();
+}
+
+/** 题型名 → key：先认完全一致的，再认「分析与计算题」这种带修饰的写法 */
+function aliasKey(name: string): string | null {
+  if (!name) return null;
+  const exact = SECTION_ALIAS.find(([alias]) => alias === name);
+  if (exact) return exact[1];
+  // 只认「以题型名结尾」的修饰写法（「分析与计算题」），避免把「计算题的解法」当小节
+  const partial = SECTION_ALIAS
+    .filter(([alias]) => name.endsWith(alias))
+    .sort((a, b) => b[0].length - a[0].length)[0];
+  return partial ? partial[1] : null;
+}
 
 /** 「一、判断题」→ 'judge'；不是已知题型小节就返回 null */
 function sectionKeyOf(text: string): string | null {
   const m = SECTION_HEADING.exec(text.trim());
   if (!m) return null;
-  const name = m[1].trim();
-  const hit = SECTION_ALIAS.find(([alias]) => alias === name);
-  return hit ? hit[1] : null;
+  return aliasKey(cleanSectionName(m[1]));
 }
 
 /** 「判断题：」「名词解释（五个）」→ 'judge' / 'short'；正文行不会误命中 */
 function looseSectionKeyOf(text: string): string | null {
   const s = text.trim().replace(/\s+/g, '');
   if (!s || s.length > 14) return null;
+  // 「30．示例计算题」这种带题号的正文行不是小节标题
+  if (/^\d/.test(s)) return null;
   const m = LOOSE_HEADING.exec(s);
   if (!m) return null;
-  const name = m[1].trim();
-  const hit = SECTION_ALIAS.find(([alias]) => alias === name);
-  return hit ? hit[1] : null;
+  return aliasKey(cleanSectionName(m[1]));
 }
 
 type Row = { page: number; text: string };
@@ -169,6 +202,36 @@ function joinText(parts: string[]): string {
 }
 
 /**
+ * 题干拼接：中文断行直接接上，但下面两种情况另起一行——
+ * 「（1）」「①」这类小问本来就是分段写的；上一行是「存储器扩展与片选」这种
+ * 短标题（没标点）时，标题和正文粘在一起不好读。
+ */
+function joinStem(parts: string[]): string {
+  let out = '';
+  let prev = '';
+  for (const part of parts) {
+    const p = part.trim();
+    if (!p) continue;
+    if (!out) {
+      out = p;
+      prev = p;
+      continue;
+    }
+    if (ANSWER_BULLET.test(p)) {
+      out += '\n' + p;
+    } else if (/[A-Za-z0-9]$/.test(out) && /^[A-Za-z0-9]/.test(p)) {
+      out += ' ' + p;
+    } else if (prev.length <= 12 && !/[。．.？?！!；;：:，,、）)】」』]$/.test(prev)) {
+      out += '\n' + p;
+    } else {
+      out += p;
+    }
+    prev = p;
+  }
+  return out;
+}
+
+/**
  * 逐空编号的答案：「(1) 需求分析」「(1) 甲 (2) 乙」——编号即空序。
  * 没有编号返回 null，走原来「按分号拆」的规则。
  */
@@ -235,9 +298,9 @@ function parseFill(no: number, page: number, lines: string[]): ParsedQuestion {
   let inAnswer = false;
   for (const line of lines) {
     // 答案行两种写法都认：「答：xxx」和题库导出常见的「正确答案：(1) xxx」
-    if (!inAnswer && /^(?:答|正确答案)\s*[：:]/.test(line)) {
+    if (!inAnswer && ANSWER_ANCHOR.test(line)) {
       inAnswer = true;
-      ansLines.push(line.replace(/^(?:答|正确答案)\s*[：:]\s*/, ''));
+      ansLines.push(line.replace(/^(?:答|解答|答案|正确答案)\s*[：:]\s*/, ''));
       continue;
     }
     (inAnswer ? ansLines : stemLines).push(line);
@@ -338,21 +401,27 @@ function parseChoice(no: number, page: number, lines: string[]): ParsedQuestion 
   };
 }
 
-function parseShort(no: number, page: number, lines: string[]): ParsedQuestion {
+function parseShort(
+  no: number,
+  page: number,
+  lines: string[],
+  section = 'short',
+  sectionLabel = SECTION_LABEL.short,
+): ParsedQuestion {
   let stemLines: string[] = [];
   let ansLines: string[] = [];
   let inAnswer = false;
   for (const line of lines) {
-    if (!inAnswer && /^(?:答|正确答案)\s*[：:]/.test(line)) {
+    if (!inAnswer && ANSWER_ANCHOR.test(line)) {
       inAnswer = true;
-      ansLines.push(line.replace(/^(?:答|正确答案)\s*[：:]\s*/, ''));
+      ansLines.push(line.replace(/^(?:答|解答|答案|正确答案)\s*[：:]\s*/, ''));
       continue;
     }
     (inAnswer ? ansLines : stemLines).push(line);
   }
-  // 有些题答案直接以「（一）（二）」起头，没有「答：」前缀
+  // 有些题答案直接以「（一）（二）」或「① ②」起头，没有「答：」前缀
   if (ansLines.length === 0) {
-    const i = lines.findIndex((l) => /^[（(][一二三四五六七八九十\d]{1,3}[）)]/.test(l.trim()));
+    const i = lines.findIndex((l) => ANSWER_BULLET.test(l.trim()));
     if (i > 0) {
       stemLines = lines.slice(0, i);
       ansLines = lines.slice(i);
@@ -362,9 +431,9 @@ function parseShort(no: number, page: number, lines: string[]): ParsedQuestion {
     type: 'short',
     no,
     page,
-    section: 'short',
-    sectionLabel: SECTION_LABEL.short,
-    stem: joinText(stemLines),
+    section,
+    sectionLabel,
+    stem: joinStem(stemLines),
     answer: ansLines.length > 0 ? [joinText(ansLines)] : [],
     answerText: joinText(ansLines),
   };
@@ -376,7 +445,7 @@ function parseJudge(no: number, page: number, lines: string[]): ParsedQuestion {
   let rawAnswer = '';
   let inAnswer = false;
   for (const line of lines) {
-    const m = /^(?:答|答案|正确答案)\s*[：:]\s*(.*)$/.exec(line.trim());
+    const m = /^(?:答|解答|答案|正确答案)\s*[：:]\s*(.*)$/.exec(line.trim());
     if (!inAnswer && m) {
       inAnswer = true;
       rawAnswer = m[1].trim();
@@ -529,7 +598,7 @@ export function looksLikeBankText(raw: string): boolean {
   let optionLines = 0;
   for (const row of loadRows(raw)) {
     const s = row.text;
-    if (/^(?:答|答案|正确答案)\s*[：:]/.test(s)) {
+    if (/^(?:答|解答|答案|正确答案)\s*[：:]/.test(s)) {
       answerLines += 1;
       if (answerLines >= 2) return true;
     } else if (OPTION.test(s)) {
@@ -568,7 +637,7 @@ export function parseBankText(raw: string): ParseResult {
       counters,
       sections: [],
       warnings: [
-        '没找到「一、填空题 / 二、选择题 / 三、判断题 / 四、简答题 / 五、论述题」这类小节标题，这份文件可能不是题库。',
+        '没找到「一、填空题 / 二、选择题 / 三、判断题 / 四、简答题 / 五、分析与计算题」这类小节标题，这份文件可能不是题库。',
       ],
     };
   }
@@ -586,8 +655,15 @@ export function parseBankText(raw: string): ParseResult {
     }
   }
 
+  const sections2labels: string[] = [];
   sections.forEach((sec, i) => {
     const end = i + 1 < sections.length ? sections[i + 1].start : findEnd(rows, sec.start);
+    // 计算题用原小节名（「分析与计算题」），其余用标准题型名
+    const label =
+      sec.key === 'calc'
+        ? cleanSectionName(rows[sec.start].text) || SECTION_LABEL.calc
+        : SECTION_LABEL[sec.key];
+    if (!sections2labels.includes(label)) sections2labels.push(label);
 
     if (sec.key === 'essay') {
       for (const q of parseEssaySection(rows, sec.start, end)) {
@@ -601,13 +677,14 @@ export function parseBankText(raw: string): ParseResult {
       sec.key === 'choice'
         ? /^正确答案\s*[：:]/
         : sec.key === 'judge'
-          ? /^(?:答|答案|正确答案)\s*[：:]/
-          : /^(?:答|正确答案)\s*[：:]/;
-    const blocks = splitBlocks(rows, sec.start, end, ansRe, sec.key === 'fill' || sec.key === 'short');
-    let expect = 1;
+          ? /^(?:答|解答|答案|正确答案)\s*[：:]/
+          : /^(?:答|解答|正确答案)\s*[：:]/;
+    const looseCut = sec.key === 'fill' || sec.key === 'short' || sec.key === 'calc';
+    const blocks = splitBlocks(rows, sec.start, end, ansRe, looseCut);
+    let expect = blocks.length > 0 ? blocks[0].no : 1;
     for (const block of blocks) {
       if (block.no !== expect) {
-        warnings.push(`${SECTION_LABEL[sec.key]} 题号从 ${expect} 跳到 ${block.no}（第 ${block.page} 页），原书就是断续的可以忽略。`);
+        warnings.push(`${label} 题号从 ${expect} 跳到 ${block.no}（第 ${block.page} 页），原书就是断续的可以忽略。`);
       }
       expect = block.no + 1;
       const q =
@@ -617,9 +694,9 @@ export function parseBankText(raw: string): ParseResult {
             ? parseChoice(block.no, block.page, block.lines)
             : sec.key === 'judge'
               ? parseJudge(block.no, block.page, block.lines)
-              : parseShort(block.no, block.page, block.lines);
+              : parseShort(block.no, block.page, block.lines, sec.key, label);
       if (!q.stem.trim()) {
-        warnings.push(`${SECTION_LABEL[sec.key]} 第 ${block.no} 题没读到题干（第 ${block.page} 页），已跳过。`);
+        warnings.push(`${label} 第 ${block.no} 题没读到题干（第 ${block.page} 页），已跳过。`);
         continue;
       }
       questions.push(q);
@@ -627,9 +704,7 @@ export function parseBankText(raw: string): ParseResult {
     }
   });
 
-  const labels = [
-    ...new Set([...leadLabels, ...sections.map((s) => SECTION_LABEL[s.key])]),
-  ];
+  const labels = [...new Set([...leadLabels, ...sections2labels])];
   return { questions, counters, sections: labels, warnings };
 }
 

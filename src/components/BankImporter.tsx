@@ -197,6 +197,16 @@ export function BankImporter({ compact = false }: { compact?: boolean }) {
 
   const { built, error } = useMemo(() => derive(slots, index, bankTitle), [slots, index, bankTitle]);
 
+  /** 预览里的题型分布按小节名统计：简答题、分析与计算题分开列，别都并成「简答」 */
+  const sectionLine = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const q of built?.data.questions ?? []) {
+      const key = q.sectionLabel?.trim() || TYPE_LABEL[q.type] || q.type;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([key, n]) => `${key} ${n}`).join(' · ');
+  }, [built]);
+
   const takeFiles = async (list: FileList | File[]) => {
     const files = Array.from(list).slice(0, 6);
     if (files.length === 0) return;
@@ -360,12 +370,7 @@ export function BankImporter({ compact = false }: { compact?: boolean }) {
               <span className={styles.statLabel}>重点题</span>
             </div>
           </div>
-          <p className={styles.typeLine}>
-            {Object.entries(built.report.counters)
-              .filter(([, n]) => n > 0)
-              .map(([t, n]) => `${TYPE_LABEL[t] ?? t} ${n}`)
-              .join(' · ') || '没有识别到题型'}
-          </p>
+          <p className={styles.typeLine}>{sectionLine || '没有识别到题型'}</p>
 
           {built.report.warnings.length > 0 && (
             <ul className={styles.warn}>

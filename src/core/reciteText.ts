@@ -24,14 +24,15 @@ export interface ReciteOptions {
   now?: Date;
 }
 
-/** 题型在稿子里的先后：填空 → 选择 → 判断 → 简答 → 论述，跟原书小节一致 */
-const SECTION_ORDER = ['fill', 'choice', 'judge', 'short', 'essay'];
+/** 题型在稿子里的先后：填空 → 选择 → 判断 → 简答 → 计算 → 论述，跟原书小节一致 */
+const SECTION_ORDER = ['fill', 'choice', 'judge', 'short', 'calc', 'essay'];
 
 const SECTION_TITLE: Record<string, string> = {
   fill: '填空题',
   choice: '选择题',
   judge: '判断题',
   short: '简答题',
+  calc: '计算题',
   essay: '论述题',
 };
 

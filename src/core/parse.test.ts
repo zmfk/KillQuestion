@@ -379,6 +379,70 @@ describe('没有「一、」序号的题库导出体', () => {
   });
 });
 
+describe('带题量标注的小节与「分析与计算题」', () => {
+  // 复习卷常把节名写成「三、简答题（4 题）」「四、分析与计算题」，
+  // 简答/计算的小问用「（1）」「①」分行，答案前缀是「解答：」。
+  const TEXT = [
+    '一、选择题',
+    '1．示例选择题（　　）。',
+    'A．甲',
+    'B．乙',
+    'C．丙',
+    'D．丁',
+    '正确答案：A',
+    '二、填空题',
+    '16．示例填空是________。',
+    '正确答案：示例答案',
+    '三、简答题（4 题）',
+    '26．示例简答题的问题是什么？',
+    '① 示例要点甲；',
+    '② 示例要点乙。',
+    '27．另一道示例简答题？',
+    '答：示例答案。',
+    '四、分析与计算题',
+    '30．示例计算题',
+    '（1）示例小问一',
+    '（2）示例小问二',
+    '解答：示例解题第一步。',
+    '31．另一道示例计算题',
+    '（1）示例小问',
+    '解答：示例解题第二步。',
+  ].join('\n');
+  const result = parseBankText(TEXT);
+
+  it('带「（4 题）」的小节标题照样认出来', () => {
+    expect(result.sections).toEqual(['选择题', '填空题', '简答题', '分析与计算题']);
+    expect(result.counters.short).toBe(4);
+  });
+
+  it('「分析与计算题」保留原小节名，按简答题型收（自评）', () => {
+    const calc = result.questions.filter((q) => q.section === 'calc');
+    expect(calc).toHaveLength(2);
+    expect(calc[0].sectionLabel).toBe('分析与计算题');
+    expect(calc[0].type).toBe('short');
+    expect(calc[0].no).toBe(30);
+  });
+
+  it('「解答：」当作答案锚点，小问留在题干里', () => {
+    const q = result.questions.find((x) => x.no === 30 && x.section === 'calc');
+    expect(q?.answerText).toContain('示例解题第一步');
+    expect(q?.stem).toContain('示例计算题');
+    expect(q?.stem).toContain('（1）示例小问一');
+    expect(q?.stem).toContain('\n（2）示例小问二');
+  });
+
+  it('没有「答：」的「① ②」分点答案也能收进答案', () => {
+    const q = result.questions.find((x) => x.no === 26);
+    expect(q?.answerText).toContain('示例要点甲');
+    expect(q?.answerText).toContain('示例要点乙');
+    expect(q?.stem).toBe('示例简答题的问题是什么？');
+  });
+
+  it('小节首题不再报「题号从 1 跳到 26」的假警告', () => {
+    expect(result.warnings).toEqual([]);
+  });
+});
+
 describe('连小节标题都没有的题库', () => {
   const PLAIN = [
     '1．示例概念是指（　　）。',
