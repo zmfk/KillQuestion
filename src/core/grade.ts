@@ -57,6 +57,84 @@ export function splitAccepts(text: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+// 括号里常见「另一种叫法」：中央处理器（CPU）、随机存储器（又称 RAM）。
+// 这类答案只写一种也该算对，否则等于逼人背教材的排版。
+const ALIAS_STRIP_PREFIX = /^(又称|也叫|也称|或称|亦作|简称|俗称|英文名|英文|缩写|全称)/i;
+// 括号里是单位、页码、说明时不能当别名，否则答「秒」「V」也能过。
+const ALIAS_SKIP_PREFIX = /^(单位|约|注|见|如|例如|比如|按|以|写出|填写|填|答|略|可选|不填|空)/;
+const ALIAS_SKIP_CONTAINS = /(单位|说明|注|教材|课本|第.{1,3}[章节页]|示例|例如|填空|答题)/;
+// 名字至少要 2 个字符，且比原名不能长太多——避免把整句解释当成可接受答案。
+const ALIAS_MIN_LEN = 2;
+const ALIAS_MAX_EXTRA = 6;
+// 括注之外还有并列（控制器的 CU、运算器的 ALU），拆别名就会只答一半也算对，索性不拆。
+const ENUM_SPLIT_RE = /[、，,；;和与及]/;
+// 「A 或 B」「A，又称 B」也是两种叫法；但出现顿号/分号/「和」这类罗列符时不拆。
+// 逗号只有紧跟着「又称 / 简称」时才当替代词——「内存，又称主存」是别名，「内存，主存」是罗列。
+const ALT_SPLIT_RE = /(?:[，,]\s*)?(?:或者|或|又称|也叫|也称|简称|俗称)/;
+const ENUM_NOT_ALIAS_RE = /[、；;和与及]|[，,](?!(?:或者|或|又称|也叫|也称|简称|俗称))/;
+
+function splitAlternatives(segment: string): string[] {
+  if (ENUM_NOT_ALIAS_RE.test(segment)) return [segment];
+  const parts = segment
+    .split(ALT_SPLIT_RE)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  return parts.length > 0 ? parts : [segment];
+}
+
+function parenInner(text: string): string[] {
+  return Array.from(text.matchAll(/[（(]([^（）()]+)[）)]/g), (m) => m[1]);
+}
+
+function stripParens(text: string): string {
+  return text.replace(/[（(][^（）()]*[）)]/g, '');
+}
+
+function looksLikeAlias(candidate: string, base: string): boolean {
+  const cand = normalizeFill(candidate);
+  if (cand.length < ALIAS_MIN_LEN) return false;
+  if (/^[0-9.]+$/.test(cand)) return false;
+  if (ALIAS_SKIP_PREFIX.test(candidate) || ALIAS_SKIP_CONTAINS.test(candidate)) return false;
+  const baseNorm = normalizeFill(base);
+  if (cand === baseNorm) return false;
+  if (cand.length > Math.max(12, baseNorm.length + ALIAS_MAX_EXTRA)) return false;
+  return true;
+}
+
+/**
+ * 一个空的全部可接受写法。
+ *
+ * 在「/」「；」并列的基础上，再认「中央处理器（CPU）」这种「同一件东西的两种叫法」：
+ * 原文、去掉括注的名字、括注里的别名，三者任一命中都算对。
+ * 单位 / 说明性质的括注（「10（秒）」「电压（单位：V）」）不会被当成答案。
+ */
+export function blankAccepts(answer: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (value: string) => {
+    const text = value.trim();
+    const key = normalizeFill(text);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push(text);
+  };
+
+  for (const segment of splitAccepts(answer)) {
+    for (const part of splitAlternatives(segment)) {
+      push(part);
+      const stripped = stripParens(part).trim();
+      push(stripped);
+      if (!stripped || ENUM_SPLIT_RE.test(stripped)) continue;
+      for (const raw of parenInner(part)) {
+        const cand = raw.trim().replace(ALIAS_STRIP_PREFIX, '').trim();
+        if (looksLikeAlias(cand, stripped)) push(cand);
+      }
+    }
+  }
+
+  return out;
+}
+
 /** 判断题的两种取值，UI 与答案都按这两个词存 */
 export const JUDGE_TRUE = '正确';
 export const JUDGE_FALSE = '错误';
@@ -119,7 +197,7 @@ export function gradeFill(question: Question, inputs: readonly string[]): boolea
   const answers = Array.isArray(question.answer) ? question.answer : [];
   let judged = 0;
   for (let i = 0; i < answers.length; i += 1) {
-    const accepts = splitAccepts(String(answers[i] ?? ''));
+    const accepts = blankAccepts(String(answers[i] ?? ''));
     if (accepts.length === 0) continue;
     judged += 1;
     if (!gradeBlank(accepts, inputs[i] ?? '')) return false;
