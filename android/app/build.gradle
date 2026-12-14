@@ -1,5 +1,14 @@
 apply plugin: 'com.android.application'
 
+// 版本号只认 package.json。这里原来写死 versionName "1.0" / versionCode 1，
+// 而 package.json 已经走到 1.0.x，装到手机上的应用版本永远是旧的，也对不上 Release。
+// versionCode 由 semver 推出来（1.0.4 → 10004），保证每次发版单调递增，不用再手改第二处。
+def appVersionName = new groovy.json.JsonSlurper().parse(file('../../package.json')).version as String
+def semverParts = appVersionName.tokenize('.')
+def appVersionCode = (semverParts[0] as int) * 10000 +
+        (semverParts[1] as int) * 100 +
+        ((semverParts.size() > 2 ? semverParts[2] : '0').replaceAll(/[^0-9].*$/, '') as int)
+
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
@@ -13,8 +22,8 @@ android {
     defaultConfig {
         applicationId "com.zmfk.killquestion"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
