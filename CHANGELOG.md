@@ -5,6 +5,8 @@
 - **持有效邀请码也注册不了，提示「邀请码无效、已用过或已过期」，而码其实没被用过**：`kq_guard_signup` 触发器原来挂在 `auth.users` 的 BEFORE INSERT 上，函数里把 `invite_codes.used_by` 设成 `new.id`；但 `used_by` 有外键指向 `auth.users(id)`，BEFORE 阶段新用户行还不存在，这条 UPDATE 必然撞外键，整个注册事务回滚——GoTrue 只回 500 `Database error saving new user`，前端又把它翻成「邀请码无效」，码因为事务回滚仍是未使用。现在触发器改挂 **AFTER INSERT**（用户行已存在，占用成功才提交；占不到就 `raise` 回滚整个注册），并发用同一张码时后到的事务影响 0 行同样回滚。新增 2 项 schema 静态测试锁住触发器时机；邀请码错误提示补了一句「确认没用过请联系管理员查 Auth 日志」。**已建过触发器的环境必须把更新后的 `supabase/schema.sql` 整段在 SQL Editor 再执行一次**（函数/触发器幂等重建，管理员表与已发码不受影响）。
 - 文档：`docs/cloud-sync.md` 补旧环境升级步骤与 AFTER INSERT 的原因；`docs/DECISIONS.md` 记录这次外键/触发器时序的取舍。
 
+- **CI 预装 Android 37 平台的包名修正**：`sdkmanager` 一直调的是不存在的 `platforms;android-37`（实际包名 `platforms/android-37.0`，新版 Android CLI 的 sdkmanager 只认斜杠路径），安装步骤从未真正成功，全靠 AGP 现场下载兜底；1.1.1 的 tag 构建又在「编译 APK」一步失败（日志需仓库管理员权限，暂时看不到原因）。现在两种写法都试并检查目录是否落地；编译步骤失败时把 Gradle 最后 20 行打成 check-run 的 `::error::` 注解，下次失败不必再开管理员权限看日志。
+
 ## 1.1.0
 
 - **安卓 APK 支持「检查更新」，页脚有版本号**：APK 把网页产物打包进安装包，GitHub Pages 更新后手机端还是旧代码，只能自己去 Actions / Release 翻新包，也看不出装的是哪一版。现在构建时把 `package.json` 的版本号注入前端，页脚显示 `KillQuestion vX.Y.Z` 并有「检查更新」：读 GitHub 最新 Release 的 tag 与当前版本按 semver 比较；安卓端启动时每天最多自动查一次（避免刷光匿名 GitHub API 每小时 60 次的额度），有新版时底部提示并给出 APK 下载链接；网页版只在点按钮时查，有新版提示刷新页面；不自动下载、不应用内拉起安装（要原生插件与安装权限，也省不掉系统的「允许安装未知应用」确认）。新增 11 项更新逻辑测试 + 7 项页脚组件测试。

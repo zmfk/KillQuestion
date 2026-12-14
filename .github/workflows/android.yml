@@ -68,8 +68,9 @@ jobs:
 
       # ubuntu-latest 自带 Android SDK，但 sdkmanager 不一定在 PATH 里（第一版直接
       # 调 sdkmanager 就 127 了），所以自己按 ANDROID_HOME/cmdline-tools 找一遍。
-      # 找不到、或者仓库里还没有 platforms;android-37 都无所谓：AGP 会自己下，
-      # 这一步只是把「自动下载」变成「提前装好」，失败了也别拦着后面的构建。
+      # compileSdk 37 对应的包名是 platforms/android-37.0（不是 android-37）；新版
+      # Android CLI 的 sdkmanager 只认斜杠路径，旧版认分号，所以两种写法都兜一下。
+      # 预装失败也不拦着后面的构建，交给 AGP 自动下载。
       - name: 补 compileSdk 37 平台
         run: |
           SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
@@ -78,7 +79,17 @@ jobs:
           echo "sdkmanager=${SDKM:-<找不到，交给 AGP>}"
           if [ -n "$SDKM" ]; then
             yes | "$SDKM" --licenses > /dev/null 2>&1 || true
-            "$SDKM" --install "platforms;android-37" || echo "::warning::sdkmanager 没装上 android-37，交给 AGP 自动下载"
+            if [ ! -d "$SDK/platforms/android-37.0" ]; then
+              "$SDKM" --install "platforms/android-37.0" > /dev/null 2>&1 || true
+            fi
+            if [ ! -d "$SDK/platforms/android-37.0" ]; then
+              "$SDKM" --install "platforms;android-37.0" > /dev/null 2>&1 || true
+            fi
+            if [ -d "$SDK/platforms/android-37.0" ]; then
+              echo "android-37.0 已就绪"
+            else
+              echo "::warning::sdkmanager 没装上 android-37.0，交给 AGP 自动下载"
+            fi
           fi
 
       - run: npm ci
@@ -93,7 +104,19 @@ jobs:
 
       - name: 编译 APK
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon --console=plain
+        run: |
+          set +e
+          ./gradlew assembleRelease --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            # 构建日志只有仓库管理员能在网页看；把最后几行打成错误注解，
+            # 这样从 check-run annotations 就能看到失败原因。
+            tail -n 20 "$RUNNER_TEMP/gradle.log" | while IFS= read -r line; do
+              echo "::error::${line//$'\r'/}"
+            done
+          fi
+          exit "$status"
 
       - name: 改成带版本号的文件名
         run: |
