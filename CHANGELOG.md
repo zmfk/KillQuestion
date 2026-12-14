@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## 未发布
+## 1.0.4
 
 - **安卓安装包改由 CI 出，版本号只认 package.json**：本机打 APK 得先下 264 MB 的 Gradle 发行包，而 `services.gradle.org` 在这边会跳到 github.com，根本解不出来，只能换镜像；把这件事搬进 CI —— `.github/workflows/android.yml` 在 Actions 页面点一次、或推一个 `v*` 的 tag 就出一份 debug APK，tag 触发时顺带挂到该 tag 的 Release 上，产物名带版本号，云同步配置沿用 Pages 那套 Variables（没配就退回公开的 supabase publishable key）。同时把版本号的唯一来源定成 `package.json`：`android/app/build.gradle` 原来写死 `versionName "1.0"` / `versionCode 1`，`package.json` 已经走到 1.0.3，装到手机上的应用版本永远是旧的，也对不上 Release；现在 versionName 直接读 `package.json`，versionCode 按 semver 推（1.0.4 → 10004），每次发版单调递增、不用再手改第二处。顺带修掉 `android/gradlew` 在仓库里是 100644 的问题（没有执行位，CI 上 `./gradlew` 会 permission denied），改成 100755 并用 `.gitattributes` 把它的换行钉成 LF。
 
