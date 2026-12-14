@@ -246,8 +246,8 @@ export function AdminPage() {
               <li>码用过一次就绑定那个账号，重复使用会在数据库层被拒。</li>
               <li>发错了就当没发：换个码再发一张，过期的那些会自己失效。</li>
               <li>
-                自己都进不来？先确认 <code>public.app_admins</code> 里有你的 user id，然后{' '}
-                <Link to="/account">重新登录</Link> 一次（角色是登录时带上的）。
+                自己都进不来？先确认 <code>public.app_admins</code> 里有你的 user id，然后刷新页面
+                —— 管理员身份是每次现查的，不用重新登录。
               </li>
             </ul>
           </section>

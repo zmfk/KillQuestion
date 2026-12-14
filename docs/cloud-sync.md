@@ -111,7 +111,7 @@ grant select, insert, update, delete on public.kq_snapshots to authenticated;
    on conflict (user_id) do nothing;
    ```
 
-4. 重新登录一次，打开 `#/admin`，生成邀请码发出去。
+4. 刷新页面，打开 `#/admin`，生成邀请码发出去（管理员身份是每次现查的，不用重新登录）。
 
 规则与边界：
 
