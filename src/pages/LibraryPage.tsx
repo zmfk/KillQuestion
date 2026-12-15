@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ImportPanel } from '../components/ImportPanel';
+import { breakInlineMarkers } from '../core/lineBreaks';
 import { needsReview } from '../core/review';
 import { topicsOf, typeLabel } from '../data/bank';
 import { useQuiz } from '../store/quiz';
@@ -154,7 +155,7 @@ export function LibraryPage() {
                   )}
                   <p className={styles.answer}>
                     <span>答案</span>
-                    {q.answerText || (q.answer ?? []).join('；') || '（暂无）'}
+                    {breakInlineMarkers(q.answerText || (q.answer ?? []).join('；') || '（暂无）')}
                   </p>
                   {q.topicIds.length > 0 && (
                     <p className={styles.topics}>

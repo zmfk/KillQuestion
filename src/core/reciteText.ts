@@ -9,6 +9,7 @@
  * 文本里的答案行则由 answerLine 统一口径。
  */
 import { normalizeJudge } from './grade';
+import { breakInlineMarkers } from './lineBreaks';
 import type { BankData, Question, Topic } from '../types';
 
 export interface ReciteOptions {
@@ -116,7 +117,7 @@ export function answerLine(q: Question): string {
     return blanks.map((a, i) => `${i + 1}. ${a || '（空）'}`).join('   ');
   }
   const text = (q.answerText ?? '').trim() || (q.answer ?? []).join('');
-  return text || '（原文未给答案）';
+  return breakInlineMarkers(text) || '（原文未给答案）';
 }
 
 function pad(n: number): string {

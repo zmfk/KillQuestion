@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ImportPanel } from '../components/ImportPanel';
 import { normalizeJudge, JUDGE_FALSE, JUDGE_TRUE } from '../core/grade';
+import { breakInlineMarkers } from '../core/lineBreaks';
 import { questionNoLabel, topicsOf, typeLabel } from '../data/bank';
 import { useQuiz } from '../store/quiz';
 import styles from './PracticePage.module.css';
@@ -289,7 +290,7 @@ export function PracticePage() {
             {submitted && !essayVerdict && (
               <div className={styles.answerBox}>
                 <span className={styles.answerLabel}>参考答案</span>
-                <p>{current.answerText || '（原书未给出参考答案）'}</p>
+                <p>{breakInlineMarkers(current.answerText) || '（原书未给出参考答案）'}</p>
               </div>
             )}
           </div>
@@ -327,8 +328,8 @@ export function PracticePage() {
           <div className={styles.answerBox}>
             <span className={styles.answerLabel}>没有参考答案</span>
             <p>
-              {current.answerText?.trim() ||
-                (current.answer ?? []).join('；') ||
+              {breakInlineMarkers(current.answerText?.trim()) ||
+                breakInlineMarkers((current.answer ?? []).join('；')) ||
                 '这道题的题库里没给答案（生成题库缺答案时很常见）。按你自己的笔记判断掌握了没有，选下面的按钮就行，不会记成错题。'}
             </p>
           </div>
@@ -359,7 +360,7 @@ export function PracticePage() {
         {submitted && isJudge && judgeAnswer === null && (
           <div className={styles.answerBox}>
             <span className={styles.answerLabel}>参考答案</span>
-            <p>{current.answerText || '（原题未给答案）'}</p>
+            <p>{breakInlineMarkers(current.answerText) || '（原题未给答案）'}</p>
           </div>
         )}
 

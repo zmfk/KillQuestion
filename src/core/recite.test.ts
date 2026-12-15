@@ -198,6 +198,19 @@ describe('answerLine / correctOptionText', () => {
     const empty = q({ id: 'QE', type: 'single', stem: '没有答案的题', options: [] });
     expect(answerLine(empty)).toBe('（原文未给答案）');
   });
+
+  it('简答答案里挤在一行的分点标记另起一行', () => {
+    const short = q({
+      id: 'QS',
+      type: 'short',
+      stem: '示例简答题？',
+      answer: ['各值如下：甲 = 1，乙 = 2，（1）甲加乙 = 3。'],
+      answerText: '各值如下：甲 = 1，乙 = 2，（1）甲加乙 = 3。（2）甲减乙 = -1。',
+    });
+    expect(answerLine(short)).toBe(
+      '各值如下：甲 = 1，乙 = 2，\n（1）甲加乙 = 3。\n（2）甲减乙 = -1。',
+    );
+  });
 });
 
 describe('buildReciteText', () => {

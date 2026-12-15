@@ -13,6 +13,7 @@
  * 排版造成的脏活（PDF 把答案挤到选项行尾、选项粘连、页眉页脚）都在这里吸收掉。
  */
 import { normalizeJudge } from './grade';
+import { breakInlineMarkers } from './lineBreaks';
 import type { Question, QuestionType } from '../types';
 
 export const SECTION_LABEL: Record<string, string> = {
@@ -475,6 +476,7 @@ function parseShort(
       ansLines = lines.slice(start);
     }
   }
+  const answerText = breakInlineMarkers(joinAnswerLines(ansLines));
   return {
     type: 'short',
     no,
@@ -482,8 +484,8 @@ function parseShort(
     section,
     sectionLabel,
     stem: joinStem(stemLines),
-    answer: ansLines.length > 0 ? [joinAnswerLines(ansLines)] : [],
-    answerText: joinAnswerLines(ansLines),
+    answer: ansLines.length > 0 ? [answerText] : [],
+    answerText,
   };
 }
 
