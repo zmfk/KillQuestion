@@ -106,12 +106,13 @@ jobs:
         working-directory: android
         run: |
           # tag 构建的 Gradle 依赖缓存复用不稳定，偶尔会在下载 Maven 依赖时
-          # 失败（例如 jsr305 的 pom 拉不到）。
+          # 失败；ci-init.gradle 会把 Maven Central 换成 Google 镜像，绕开共享
+          # runner IP 被 Maven Central 限流（HTTP 429）。
           # 只有日志显示「依赖下载失败」才重试，代码/配置错误不浪费两遍构建。
           status=1
           for attempt in 1 2 3; do
             set +e
-            ./gradlew assembleRelease --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+            ./gradlew -I ci-init.gradle assembleRelease --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/gradle.log"
             status=${PIPESTATUS[0]}
             set -e
             if [ "$status" -eq 0 ]; then

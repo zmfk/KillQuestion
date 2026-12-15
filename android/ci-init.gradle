@@ -1,0 +1,27 @@
+// GitHub Actions 专用：Maven Central 对共享 runner 的出口 IP 偶尔返回 429 Too Many Requests。
+// 把 repo.maven.apache.org / repo1.maven.org 换成 Google 托管的 Maven Central 镜像，
+// 其它仓库（Google Maven、Gradle Plugin Portal、阿里云）不动。
+// 本地构建不受影响；CI 里用 ./gradlew -I ci-init.gradle ...
+
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def rewriteMavenCentral = { repositories ->
+    repositories.all { repo ->
+        if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+            def url = repo.url?.toString() ?: ''
+            if (url.startsWith('https://repo.maven.apache.org/maven2') ||
+                url.startsWith('https://repo1.maven.org/maven2')) {
+                repo.url = new URI(mirror)
+            }
+        }
+    }
+}
+
+gradle.beforeProject { project ->
+    rewriteMavenCentral(project.buildscript.repositories)
+    rewriteMavenCentral(project.repositories)
+}
+
+settingsEvaluated { settings ->
+    rewriteMavenCentral(settings.pluginManagement.repositories)
+}
