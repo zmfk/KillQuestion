@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 未发布
+
+- **多题库（实验）**：以前一个浏览器（以及一个云端快照）只能放一本题库，导入第二本会把第一本的题目和记录整份替换。现在本机可以保存多本题库，每本有独立的答题记录、错题、收藏、重点调整和未完成会话。首页/题库页顶部新增「切换题库」，导入页新增「我的题库」面板（切换、改名、删除）；导入题库默认**新建一本**，预览区另给「覆盖当前题库（清空该库记录）」，只拖划重点则只重标当前库并保留记录；粘贴 JSON 也按新建处理。本地存储改为目录 `killquestion.library.v1` + 分库 `library.bank.v1.<id>` / `library.progress.v1.<id>`，旧的两个键保留为当前题库镜像；第一次启动自动把旧单题库迁成 `id=default` 的库。云快照仍是每账号一行、不需要改表，payload 升级为备份 v2（`banks` + `activeBankId`，旧字段镜像当前库），旧单题库备份/快照仍能导入；合并按 id 对齐，id 对不上按标题，同 id 标题不同会跳过自动合并。实测两本题库各有进度：切换、重启、备份覆盖恢复都各自保持；新增 7 项多题库 store 测试、3 项 v2 备份测试、1 项云快照测试、2 项 UI 测试。详细限制见 `docs/multi-bank.md`（LeanCloud 120KB 上限、同名库、删库不可恢复等）。
+
 ## 1.1.4
 
 - **CI 的 APK 构建绕开 Maven Central 限流**：GitHub runner 上的 Maven Central 开始返回 `429 Too Many Requests`（`tensorflow-lite-metadata`、`jsr305` 等依赖拉不下来），之前的「下载失败重试 3 次」也没用，三次都在 429。新增 `android/ci-init.gradle`，CI 构建时把 `repo.maven.apache.org` / `repo1.maven.org` 重写到 Google 托管的 Maven Central 镜像，其他仓库不动；本地构建不受影响。

@@ -1,0 +1,38 @@
+.wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.label > span {
+  white-space: nowrap;
+}
+
+.select {
+  width: auto;
+  min-width: 0;
+  max-width: min(380px, 65vw);
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+.manage {
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.error {
+  color: var(--wrong);
+  font-size: 12px;
+}

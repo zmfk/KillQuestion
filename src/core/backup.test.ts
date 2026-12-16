@@ -3,12 +3,13 @@ import {
   BACKUP_APP,
   backupFileName,
   buildBackup,
+  buildLibraryBackup,
   mergeProgress,
   normalizeProgress,
   parseBackupText,
   summarizeProgress,
 } from './backup';
-import type { BankData, Progress } from '../types';
+import type { BankBackupEntry, BankData, Progress } from '../types';
 
 const BANK: BankData = {
   version: 1,
@@ -113,6 +114,54 @@ describe('buildBackup', () => {
   it('本机没有题库也能导出', () => {
     const backup = buildBackup(null, progress(), true);
     expect(backup.bank).toBeNull();
+  });
+});
+
+describe('多题库备份 v2', () => {
+  const BANK_B: BankData = {
+    ...BANK,
+    meta: { ...BANK.meta, title: '第二题库' },
+  };
+  const entries: BankBackupEntry[] = [
+    { id: 'a', title: '测试题库', data: BANK, progress: progress(), createdAt: 1 },
+    {
+      id: 'b',
+      title: '第二题库',
+      data: BANK_B,
+      progress: progress({ records: {}, stars: [], session: null, finishedSessions: 0, lastStudyAt: null }),
+      createdAt: 2,
+    },
+  ];
+
+  it('打包后再解析：两本库和当前库都在，旧字段镜像当前库', () => {
+    const text = JSON.stringify(
+      buildLibraryBackup(entries, 'b', true, new Date('2026-11-02T08:30:00')),
+    );
+    const parsed = parseBackupText(text);
+    expect(parsed.version).toBe(2);
+    expect(parsed.legacy).toBe(false);
+    expect(parsed.banks.map((b) => b.id)).toEqual(['a', 'b']);
+    expect(parsed.banks[1].data?.meta.title).toBe('第二题库');
+    expect(parsed.activeBankId).toBe('b');
+    expect(parsed.bank?.meta.title).toBe('第二题库');
+    expect(parsed.progress.records).toEqual({});
+  });
+
+  it('不连题库打包时只保留 id / 标题 / 进度', () => {
+    const text = JSON.stringify(buildLibraryBackup(entries, 'a', false));
+    const parsed = parseBackupText(text);
+    expect(parsed.banks.map((b) => b.id)).toEqual(['a', 'b']);
+    expect(parsed.banks.every((b) => b.data === null)).toBe(true);
+    expect(parsed.banks[0].progress.records.Q1).toBeDefined();
+    expect(parsed.bank).toBeNull();
+  });
+
+  it('旧的单题库备份解析成 legacy，并给出一个 default 库条目', () => {
+    const parsed = parseBackupText(JSON.stringify(buildBackup(BANK, progress(), true)));
+    expect(parsed.legacy).toBe(true);
+    expect(parsed.banks).toHaveLength(1);
+    expect(parsed.banks[0]).toMatchObject({ id: 'default', title: '测试题库' });
+    expect(parsed.banks[0].data?.questions).toHaveLength(2);
   });
 });
 

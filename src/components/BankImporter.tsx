@@ -167,6 +167,7 @@ function derive(
 export function BankImporter({ compact = false }: { compact?: boolean }) {
   const navigate = useNavigate();
   const index = useQuiz((s) => s.index);
+  const banks = useQuiz((s) => s.banks);
   const importBankData = useQuiz((s) => s.importBankData);
   const importBankText = useQuiz((s) => s.importBankText);
   const importError = useQuiz((s) => s.importError);
@@ -260,9 +261,13 @@ export function BankImporter({ compact = false }: { compact?: boolean }) {
     });
   };
 
-  const doImport = () => {
+  const hasBankSlot = slots.some((slot) => slot.kind === 'bank');
+
+  const doImport = (mode: 'new' | 'replace' | 'topics') => {
     if (!built) return;
-    importBankData(built.data);
+    if (mode === 'topics') importBankData(built.data, { keepProgress: true });
+    else if (mode === 'replace') importBankData(built.data);
+    else importBankData(built.data, { asNew: true });
     if (useQuiz.getState().importError) return;
     navigate('/');
   };
@@ -273,7 +278,8 @@ export function BankImporter({ compact = false }: { compact?: boolean }) {
       <p className={styles.lead}>
         直接把 <strong>PDF</strong>、<strong>Word（.docx）</strong> 或<strong>题库 JSON</strong> 拖进来就行，
         在你这台设备上解析，不上传任何服务器。题库和划重点可以一起拖：
-        题库出题，划重点决定「重点刷题」的范围。
+        题库出题，划重点决定「重点刷题」的范围。多题库（实验）下，导入题库默认是<strong>新建一本</strong>，
+        不会覆盖已有的题库；只有点「覆盖当前题库」才会替换当前这本。
       </p>
 
       <div
@@ -381,9 +387,30 @@ export function BankImporter({ compact = false }: { compact?: boolean }) {
           )}
 
           <div className={styles.actions}>
-            <button type="button" className="btn btnPrimary" onClick={doImport}>
-              写入本机，开始刷
-            </button>
+            {hasBankSlot ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btnPrimary"
+                  onClick={() => doImport('new')}
+                >
+                  保存为新题库，开始刷
+                </button>
+                {index && (
+                  <button type="button" className="btn" onClick={() => doImport('replace')}>
+                    覆盖当前题库（清空该库记录）
+                  </button>
+                )}
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn btnPrimary"
+                onClick={() => doImport('topics')}
+              >
+                更新当前题库的重点（保留记录）
+              </button>
+            )}
             <button
               type="button"
               className="btn"
@@ -401,8 +428,9 @@ export function BankImporter({ compact = false }: { compact?: boolean }) {
       {importError && <p className={styles.error}>导入失败：{importError}</p>}
       {index && (
         <p className={styles.hint}>
-          本机已有 {index.questions.length} 道题。再拖一份<strong>题库</strong>会整份替换（作答记录一起清掉，避免题号和记录错位）；
-          只拖<strong>划重点</strong>则只重新标注，题目和记录都不动。
+          本机已有 {banks.length} 本题库，当前「{index.data.meta?.title?.trim() || '未命名题库'}」{index.questions.length} 道题。
+          导入<strong>题库</strong>默认会新建一本题库（各库记录独立）；点「覆盖当前题库」才会整份替换当前题库并清空它的记录。
+          只拖<strong>划重点</strong>则只重新标注当前题库，题目和记录都不动。
         </p>
       )}
 
@@ -452,14 +480,15 @@ export function BankImporter({ compact = false }: { compact?: boolean }) {
           type="button"
           className="btn"
           disabled={pasted.trim() === ''}
-          onClick={() => importBankText(pasted)}
+          onClick={() => importBankText(pasted, { asNew: true })}
         >
-          导入粘贴的内容
+          保存为新题库
         </button>
       </details>
 
       <p className={styles.hint}>
         换设备、换浏览器、清缓存都会丢题库和学习记录。固定用同一个访问地址，别混着用在线版和本地包。
+        多题库仍属实验功能：同一题在多个题库里用各自进度，删库不可恢复，重要数据先备份。
       </p>
     </div>
   );

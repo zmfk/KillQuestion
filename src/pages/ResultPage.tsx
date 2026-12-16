@@ -115,7 +115,7 @@ export function ResultPage() {
 
       <p className={styles.resetZone}>
         <button type="button" className={styles.resetBtn} onClick={resetAll}>
-          清空全部学习记录
+          清空当前题库学习记录
         </button>
       </p>
     </div>

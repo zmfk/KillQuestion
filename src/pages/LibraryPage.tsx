@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { BankSwitcher } from '../components/BankSwitcher';
 import { ImportPanel } from '../components/ImportPanel';
 import { breakInlineMarkers } from '../core/lineBreaks';
 import { needsReview } from '../core/review';
@@ -64,6 +65,8 @@ export function LibraryPage() {
           （只改本机，不动题库原文）。
         </p>
       </header>
+
+      <BankSwitcher />
 
       <div className={styles.filters}>
         <div className={styles.chips}>

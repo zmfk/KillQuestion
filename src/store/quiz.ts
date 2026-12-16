@@ -1,7 +1,12 @@
 import { create } from 'zustand';
 import { gradeEssayAnswer } from '../core/answerMatch';
 import type { EssayVerdict } from '../core/answerMatch';
-import { buildBackup, mergeProgress, parseBackupText, summarizeProgress } from '../core/backup';
+import {
+  buildBackup,
+  buildLibraryBackup,
+  mergeProgress,
+  parseBackupText,
+} from '../core/backup';
 import type { BackupImportSummary } from '../core/backup';
 import { clampPlan, countsByType, DEFAULT_EXAM_PLAN, normalizePlan } from '../core/examPlan';
 import { autoGrade, hasReferenceAnswer } from '../core/grade';
@@ -10,8 +15,26 @@ import { mulberry32 } from '../core/rng';
 import { freshSeed, shuffle, shuffleChoiceOptions } from '../core/shuffle';
 import { indexBank, validateBank, withKeyOverrides } from '../data/bank';
 import type { BankIndex } from '../data/bank';
+import {
+  bankBackupEntries,
+  clearAllBankStorage,
+  createBankId,
+  LEGACY_BANK_KEY as BANK_KEY,
+  LEGACY_PROGRESS_KEY as PROGRESS_KEY,
+  loadOrMigrateLibrary,
+  readBankData,
+  readBankProgress,
+  removeBankStorage,
+  removeKey,
+  summarizeBank,
+  writeBankData,
+  writeBankProgress,
+  writeJson,
+  writeLibraryIndex,
+} from './library';
 import type {
   BankData,
+  BankSummary,
   ExamPlan,
   KeyOverrides,
   PracticeMode,
@@ -21,8 +44,6 @@ import type {
   Session,
 } from '../types';
 
-const PROGRESS_KEY = 'killquestion.progress.v1';
-const BANK_KEY = 'killquestion.bank.v1';
 const PLAN_KEY = 'killquestion.examplan.v1';
 const EXAM_MINUTES = 60;
 
@@ -43,14 +64,6 @@ function readJson<T>(key: string): T | null {
     return raw ? (JSON.parse(raw) as T) : null;
   } catch {
     return null;
-  }
-}
-
-function writeJson(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // 隐私模式 / 配额不足时静默降级为「本次有效」
   }
 }
 
@@ -91,6 +104,9 @@ export function modeLabel(mode: PracticeMode, topicTitle?: string): string {
 interface QuizState {
   index: BankIndex | null;
   importError: string | null;
+  /** 本机所有题库的目录（多题库 · 实验） */
+  banks: BankSummary[];
+  activeBankId: string | null;
   progress: Progress;
   session: Session | null;
   current: Question | null;
@@ -108,15 +124,22 @@ interface QuizState {
   booted: boolean;
 
   boot: () => void;
-  importBankText: (text: string) => void;
-  /** 解析好的题库直接灌进来（PDF/DOCX 转换走这条路） */
-  importBankData: (data: BankData, opts?: { keepProgress?: boolean }) => void;
+  /** 粘贴 JSON：默认替换当前题库；asNew=true 时另存为一本题库 */
+  importBankText: (text: string, opts?: { asNew?: boolean }) => void;
+  /** 解析好的题库直接灌进来（PDF/DOCX 转换走这条路）；asNew=true 时另存一本题库 */
+  importBankData: (data: BankData, opts?: { keepProgress?: boolean; asNew?: boolean }) => void;
+  /** 切换当前题库；数据读不出来时返回 false */
+  switchBank: (id: string) => boolean;
+  renameBank: (id: string, title: string) => void;
+  /** 删除一本题库及其答题记录；删的是当前题库时自动切到下一本 */
+  deleteBank: (id: string) => void;
   /** 把当前题库导出成 JSON 文本，便于备份或换设备 */
   exportBankJson: () => string | null;
-  /** 把答题情况（可带题库）打包成备份 JSON 文本；没题库且不带题库时仍会导出答题记录 */
+  /** 把全部题库与答题情况打包成备份 JSON；没题库时仍会导出答题记录 */
   exportBackupText: (opts?: { includeBank?: boolean }) => string;
   /** 导入备份：merge 累加、replace 覆盖；结构不对会抛错（错误信息直接给用户看） */
   importBackup: (text: string, opts?: { mode?: 'merge' | 'replace' }) => BackupImportSummary;
+  /** 清空本机所有题库与进度（测试与重置用；不碰云同步配置） */
   clearBank: () => void;
   start: (
     mode: PracticeMode,
@@ -142,9 +165,20 @@ interface QuizState {
   resetAll: () => void;
 }
 
+interface WorkingBank {
+  id: string;
+  title: string;
+  data: BankData;
+  progress: Progress;
+  createdAt: number;
+}
+
 export const useQuiz = create<QuizState>((set, get) => {
   const commit = (patch: Partial<Progress>) => {
     const progress = { ...get().progress, ...patch };
+    const activeId = get().activeBankId;
+    if (activeId) writeBankProgress(activeId, progress);
+    // 旧键保持当前题库镜像：升级后立刻降级也还能读到当前题库，测试也照旧检查这个键
     writeJson(PROGRESS_KEY, progress);
     set({ progress });
   };
@@ -208,6 +242,128 @@ export const useQuiz = create<QuizState>((set, get) => {
       lastCorrect: null,
       awaitingSelfAssess: false,
     });
+  };
+
+  /** 一道题的界面临时状态（切库 / 删库 / 导入题库时清掉） */
+  const blankQuestionUi = () => ({
+    current: null,
+    picked: [] as string[],
+    fillInputs: [] as string[],
+    essayInput: '',
+    submitted: false,
+    lastCorrect: null,
+    awaitingSelfAssess: false,
+    essayVerdict: null,
+  });
+
+  /** 从题库数据与原始进度生成索引、清理会话；老数据顺手补 lastCorrect / 压回被放大的次数 */
+  const makeBankIndex = (data: BankData, raw: Progress | null) => {
+    const base = capInflatedStats(backfillLastAnswer({ ...emptyProgress(), ...(raw ?? {}) }));
+    const index = indexBank(data, base.keyOverrides);
+    const session = sanitizeSession(base.session, index);
+    const progress = session === base.session ? base : { ...base, session };
+    return { index, progress, session };
+  };
+
+  /** 把一本题库变成当前题库：落盘 + 更新目录 + 镜像旧键；切换和删当前库后都用它 */
+  const activateBank = (id: string, data: BankData, raw: Progress | null, banks: BankSummary[]) => {
+    const { index, progress, session } = makeBankIndex(data, raw);
+    writeBankProgress(id, progress);
+    writeJson(BANK_KEY, data);
+    writeJson(PROGRESS_KEY, progress);
+    writeLibraryIndex({ version: 1, activeBankId: id, banks });
+    set({
+      banks,
+      activeBankId: id,
+      index,
+      importError: null,
+      progress,
+      session,
+      ...blankQuestionUi(),
+    });
+    if (session) loadCurrent(session, index);
+  };
+
+  /** 导入题库：asNew=true 另存一本题库；默认替换当前题库 */
+  const installBank = (data: BankData, opts: { keepProgress?: boolean; asNew?: boolean } = {}) => {
+    const state = get();
+    const asNew = opts.asNew === true || state.activeBankId === null;
+    const id = asNew ? createBankId() : state.activeBankId!;
+    const summary = state.banks.find((b) => b.id === id);
+    const createdAt = summary?.createdAt ?? Date.now();
+    let base: Progress;
+    if (asNew) {
+      base =
+        state.activeBankId === null && state.banks.length === 0 && opts.keepProgress
+          ? { ...emptyProgress(), ...state.progress }
+          : emptyProgress();
+    } else if (opts.keepProgress) {
+      base = { ...emptyProgress(), ...state.progress };
+    } else {
+      base = emptyProgress();
+    }
+    const index = indexBank(data, base.keyOverrides);
+    const session = sanitizeSession(base.session, index);
+    const progress = session === base.session ? base : { ...base, session };
+    writeBankData(id, data);
+    writeBankProgress(id, progress);
+    const nextSummary = summarizeBank(id, data, createdAt);
+    const banks = asNew
+      ? [...state.banks, nextSummary]
+      : state.banks.some((b) => b.id === id)
+        ? state.banks.map((b) => (b.id === id ? nextSummary : b))
+        : [...state.banks, nextSummary];
+    writeLibraryIndex({ version: 1, activeBankId: id, banks });
+    writeJson(BANK_KEY, data);
+    writeJson(PROGRESS_KEY, progress);
+    set({
+      banks,
+      activeBankId: id,
+      index,
+      importError: null,
+      progress,
+      session,
+      ...blankQuestionUi(),
+    });
+    if (session) loadCurrent(session, index);
+  };
+
+  const readLocalBank = (id: string): { data: BankData; progress: Progress } | null => {
+    const state = get();
+    if (id === state.activeBankId && state.index) {
+      return { data: state.index.data, progress: state.progress };
+    }
+    const data = readBankData(id);
+    if (!data) return null;
+    return { data, progress: readBankProgress(id) ?? emptyProgress() };
+  };
+
+  const localWorkingBanks = (): Map<string, WorkingBank> => {
+    const state = get();
+    const out = new Map<string, WorkingBank>();
+    for (const summary of state.banks) {
+      const record = readLocalBank(summary.id);
+      if (!record) continue;
+      out.set(summary.id, {
+        id: summary.id,
+        title: summary.title,
+        data: record.data,
+        progress: record.progress,
+        createdAt: summary.createdAt,
+      });
+    }
+    if (out.size === 0 && state.index) {
+      // 测试或极端情况下只有当前题库 index、目录为空时的兜底
+      const id = state.activeBankId ?? 'default';
+      out.set(id, {
+        id,
+        title: state.index.data.meta?.title?.trim() || '未命名题库',
+        data: state.index.data,
+        progress: state.progress,
+        createdAt: 0,
+      });
+    }
+    return out;
   };
 
   /** 记一次作答：题库记录、会话结果、本轮判定一起更新，三个入口（交卷 / 自评 / 改判）共用 */
@@ -327,6 +483,8 @@ export const useQuiz = create<QuizState>((set, get) => {
   return {
     index: null,
     importError: null,
+    banks: [],
+    activeBankId: null,
     progress: emptyProgress(),
     session: null,
     current: null,
@@ -342,44 +500,66 @@ export const useQuiz = create<QuizState>((set, get) => {
 
     boot: () => {
       if (get().booted) return;
-      const stored = { ...emptyProgress(), ...(readJson<Progress>(PROGRESS_KEY) ?? {}) };
-      // 老数据只有对错次数：拿没刷完的那一轮结果补上「最近一次」，升级后错题本立刻准
-      const progress = capInflatedStats(backfillLastAnswer(stored));
-      if (progress !== stored) writeJson(PROGRESS_KEY, progress);
-      const examPlan = normalizePlan(readJson<ExamPlan>(PLAN_KEY) ?? DEFAULT_EXAM_PLAN);
-      const rawBank = readJson<BankData>(BANK_KEY);
-      let index: BankIndex | null = null;
-      if (rawBank) {
-        try {
-          index = indexBank(validateBank(rawBank), progress.keyOverrides);
-        } catch {
-          index = null;
+      const loaded = loadOrMigrateLibrary();
+      const library = loaded.index;
+      let activeId = library.activeBankId;
+      let activeData = loaded.activeData;
+      // 当前库的数据读不出来时，尽量换到目录里第一本能读的库
+      if (activeId && !activeData) {
+        for (const bank of library.banks) {
+          const candidate = readBankData(bank.id);
+          if (candidate) {
+            activeId = bank.id;
+            activeData = candidate;
+            library.activeBankId = bank.id;
+            writeLibraryIndex(library);
+            break;
+          }
         }
       }
-      set({ progress, index, examPlan, booted: true });
-      // 旧题库留下的会话先清洗一遍：queue 里对不上现在题库的 id 全部剔掉
-      const session = sanitizeSession(progress.session, index);
-      if (session !== progress.session) {
-        const repaired = { ...progress, session };
-        writeJson(PROGRESS_KEY, repaired);
-        set({ progress: repaired });
+      if (activeId && !activeData) {
+        activeId = null;
+        library.activeBankId = null;
+        writeLibraryIndex(library);
       }
+      const examPlan = normalizePlan(readJson<ExamPlan>(PLAN_KEY) ?? DEFAULT_EXAM_PLAN);
+      const rawProgress = activeId ? (readBankProgress(activeId) ?? loaded.activeProgress) : loaded.activeProgress;
+      let index: BankIndex | null = null;
+      let session: Session | null = null;
+      let progress: Progress;
+      if (activeData) {
+        const made = makeBankIndex(activeData, rawProgress);
+        index = made.index;
+        session = made.session;
+        progress = made.progress;
+        if (activeId) {
+          writeBankProgress(activeId, progress);
+          writeJson(BANK_KEY, activeData);
+        }
+      } else {
+        progress = capInflatedStats(backfillLastAnswer({ ...emptyProgress(), ...(rawProgress ?? {}) }));
+      }
+      writeJson(PROGRESS_KEY, progress);
+      set({
+        banks: library.banks,
+        activeBankId: activeId,
+        progress,
+        index,
+        examPlan,
+        booted: true,
+        session: null,
+        ...blankQuestionUi(),
+      });
       if (index && session) {
         set({ session });
         loadCurrent(session, index);
       }
     },
 
-    importBankText: (text) => {
+    importBankText: (text, opts) => {
       try {
         const parsed = validateBank(JSON.parse(text));
-        const progress = { ...emptyProgress(), ...(readJson<Progress>(PROGRESS_KEY) ?? {}) };
-        const index = indexBank(parsed, progress.keyOverrides);
-        const session = sanitizeSession(progress.session, index);
-        writeJson(BANK_KEY, parsed);
-        if (session !== progress.session) writeJson(PROGRESS_KEY, { ...progress, session });
-        set({ index, importError: null, progress: { ...progress, session }, session });
-        if (session) loadCurrent(session, index);
+        installBank(parsed, { keepProgress: true, ...opts });
       } catch (err) {
         set({
           importError: err instanceof Error ? err.message : String(err),
@@ -390,30 +570,84 @@ export const useQuiz = create<QuizState>((set, get) => {
     importBankData: (data, opts) => {
       try {
         const parsed = validateBank(data);
-        // 换题库时按旧 id 记的错题/收藏/重点调整都会张冠李戴，默认一起清掉
-        const keep = opts?.keepProgress ? readJson<Progress>(PROGRESS_KEY) : null;
-        const base = keep ? { ...emptyProgress(), ...keep } : emptyProgress();
-        const index = indexBank(parsed, base.keyOverrides);
-        const session = sanitizeSession(base.session, index);
-        const progress = session === base.session ? base : { ...base, session };
-        writeJson(BANK_KEY, parsed);
-        writeJson(PROGRESS_KEY, progress);
-        set({
-          index,
-          importError: null,
-          progress,
-          session,
-          current: null,
-          submitted: false,
-          lastCorrect: null,
-          awaitingSelfAssess: false,
-          essayInput: '',
-          essayVerdict: null,
-        });
-        if (session) loadCurrent(session, index);
+        installBank(parsed, opts);
       } catch (err) {
         set({ importError: err instanceof Error ? err.message : String(err) });
       }
+    },
+
+    switchBank: (id) => {
+      const state = get();
+      if (state.activeBankId === id) return true;
+      const summary = state.banks.find((b) => b.id === id);
+      if (!summary) {
+        set({ importError: '找不到这个题库' });
+        return false;
+      }
+      const data = readBankData(id);
+      if (!data) {
+        set({ importError: `题库「${summary.title}」的数据读不出来` });
+        return false;
+      }
+      activateBank(id, data, readBankProgress(id), state.banks);
+      return true;
+    },
+
+    renameBank: (id, title) => {
+      const name = title.trim().slice(0, 60);
+      if (!name) return;
+      const state = get();
+      const summary = state.banks.find((b) => b.id === id);
+      if (!summary) return;
+      const dataFromState = id === state.activeBankId && state.index ? state.index.data : null;
+      const data = dataFromState ?? readBankData(id);
+      if (!data) {
+        set({ importError: `题库「${summary.title}」的数据读不出来` });
+        return;
+      }
+      const nextData: BankData = { ...data, meta: { ...data.meta, title: name } };
+      writeBankData(id, nextData);
+      const nextBanks = state.banks.map((b) => (b.id === id ? { ...b, title: name } : b));
+      writeLibraryIndex({ version: 1, activeBankId: state.activeBankId, banks: nextBanks });
+      if (id === state.activeBankId) {
+        writeJson(BANK_KEY, nextData);
+        const index = indexBank(nextData, state.progress.keyOverrides);
+        set({ index, banks: nextBanks });
+      } else {
+        set({ banks: nextBanks });
+      }
+    },
+
+    deleteBank: (id) => {
+      const state = get();
+      const target = state.banks.find((b) => b.id === id);
+      if (!target) return;
+      const remaining = state.banks.filter((b) => b.id !== id);
+      removeBankStorage(id);
+      if (state.activeBankId !== id) {
+        writeLibraryIndex({ version: 1, activeBankId: state.activeBankId, banks: remaining });
+        set({ banks: remaining });
+        return;
+      }
+      // 删的是当前题库：自动切到下一本能读的库；一本都没有就回到空态
+      for (const next of remaining) {
+        const data = readBankData(next.id);
+        if (!data) continue;
+        activateBank(next.id, data, readBankProgress(next.id), remaining);
+        return;
+      }
+      writeLibraryIndex({ version: 1, activeBankId: null, banks: remaining });
+      removeKey(BANK_KEY);
+      removeKey(PROGRESS_KEY);
+      set({
+        banks: remaining,
+        activeBankId: null,
+        index: null,
+        importError: null,
+        progress: emptyProgress(),
+        session: null,
+        ...blankQuestionUi(),
+      });
     },
 
     exportBankJson: () => {
@@ -423,83 +657,281 @@ export const useQuiz = create<QuizState>((set, get) => {
     },
 
     exportBackupText: (opts) => {
-      const index = get().index;
       const includeBank = opts?.includeBank ?? true;
-      const backup = buildBackup(index?.data ?? null, get().progress, includeBank);
-      return JSON.stringify(backup, null, 1);
+      const state = get();
+      // 没有题库但可能有「只恢复过答题记录」的孤儿进度，保持旧版单题库格式导出
+      if (state.banks.length === 0) {
+        return JSON.stringify(buildBackup(null, state.progress, false), null, 1);
+      }
+      const entries = bankBackupEntries(
+        state.banks,
+        state.activeBankId,
+        state.index ? { data: state.index.data, progress: state.progress } : null,
+        includeBank,
+      );
+      return JSON.stringify(
+        buildLibraryBackup(entries, state.activeBankId, includeBank),
+        null,
+        1,
+      );
     },
 
     importBackup: (text, opts) => {
       const backup = parseBackupText(text);
       const mode = opts?.mode ?? 'merge';
+      const state = get();
+      const local = localWorkingBanks();
+      const localActiveId = state.activeBankId;
 
-      const local = get().progress;
-      // 云端/备份里的次数可能已经被旧版「合并 = 相加」放大过，落库前先压回可读范围
-      const progress = capInflatedStats(
-        mode === 'replace' ? backup.progress : mergeProgress(local, backup.progress),
+      // 先把备份里所有自带题库的数据校验完：任何一本结构不对就整份拒绝，本机一个字节都不动
+      const incoming = backup.banks.map((entry) => ({
+        ...entry,
+        data: entry.data ? validateBank(entry.data) : null,
+      }));
+      const hasBankData = incoming.some((entry) => entry.data !== null);
+      const bankImported = hasBankData;
+      const legacy = backup.legacy;
+      const final = new Map<string, WorkingBank>();
+      let orphan: Progress | null = local.size === 0 ? state.progress : null;
+      const titleEq = (a: string, b: string) =>
+        a.trim().toLowerCase() === b.trim().toLowerCase();
+      const findIn = (target: Map<string, WorkingBank>, id: string, title: string) =>
+        target.get(id) ?? [...target.values()].find((b) => titleEq(b.title, title));
+      const installFinal = (entry: {
+        id: string;
+        title: string;
+        data: BankData;
+        progress: Progress;
+        createdAt: number;
+      }) => {
+        const title = entry.title.trim() || entry.data.meta?.title?.trim() || '未命名题库';
+        final.set(entry.id, {
+          id: entry.id,
+          title,
+          data: { ...entry.data, meta: { ...entry.data.meta, title } },
+          progress: capInflatedStats(entry.progress),
+          createdAt: entry.createdAt || Date.now(),
+        });
+      };
+
+      if (mode === 'replace' && hasBankData) {
+        // 覆盖：只留备份里带数据的题库；只带进度的条目尽量按 id / 标题接到本机已有题库
+        for (const entry of incoming) {
+          if (entry.data) {
+            installFinal({
+              id: entry.id,
+              title: entry.title,
+              data: entry.data,
+              progress: entry.progress,
+              createdAt: entry.createdAt,
+            });
+          } else {
+            const matched = findIn(local, entry.id, entry.title);
+            if (matched) {
+              final.set(matched.id, { ...matched, progress: capInflatedStats(entry.progress) });
+            }
+          }
+        }
+      } else if (mode === 'replace') {
+        // 备份没带题库：保留本机题库，只替换进度
+        if (local.size === 0) {
+          const source = incoming.find((e) => e.id === backup.activeBankId) ?? incoming[0];
+          orphan = capInflatedStats(source?.progress ?? backup.progress);
+        } else {
+          for (const [id, bank] of local) final.set(id, bank);
+          for (const entry of incoming) {
+            if (legacy) {
+              const targetId =
+                localActiveId && final.has(localActiveId)
+                  ? localActiveId
+                  : (final.keys().next().value as string | undefined);
+              if (targetId) {
+                const target = final.get(targetId)!;
+                final.set(targetId, { ...target, progress: capInflatedStats(entry.progress) });
+              }
+            } else {
+              const matched = findIn(final, entry.id, entry.title);
+              if (matched) {
+                final.set(matched.id, { ...matched, progress: capInflatedStats(entry.progress) });
+              }
+            }
+          }
+        }
+      } else {
+        // 合并：从本机题库出发，按 id / 标题对齐备份里的每一本
+        for (const [id, bank] of local) final.set(id, bank);
+        for (const entry of incoming) {
+          if (entry.data) {
+            let matched = findIn(final, entry.id, entry.title);
+            if (matched && legacy && !titleEq(matched.title, entry.title)) {
+              // 旧版单题库 id 固定是 default；标题不一样多半是另一本，别拿它覆盖本机同名 id 的库
+              matched = undefined;
+            }
+            if (matched) {
+              final.set(matched.id, {
+                ...matched,
+                data: { ...entry.data, meta: { ...entry.data.meta, title: matched.title } },
+                progress: capInflatedStats(mergeProgress(matched.progress, entry.progress)),
+              });
+            } else {
+              const id = final.has(entry.id) ? createBankId() : entry.id;
+              installFinal({
+                id,
+                title: entry.title,
+                data: entry.data,
+                progress: entry.progress,
+                createdAt: entry.createdAt,
+              });
+            }
+          } else if (legacy) {
+            // 旧版「只搬答题情况」的备份：并到当前题库；本机也没有题库时作为孤儿进度
+            const targetId =
+              localActiveId && final.has(localActiveId)
+                ? localActiveId
+                : final.size === 1
+                  ? (final.keys().next().value as string | undefined)
+                  : undefined;
+            if (targetId) {
+              const target = final.get(targetId)!;
+              final.set(targetId, {
+                ...target,
+                progress: capInflatedStats(mergeProgress(target.progress, entry.progress)),
+              });
+            } else if (final.size === 0) {
+              orphan = capInflatedStats(mergeProgress(orphan ?? emptyProgress(), entry.progress));
+            }
+          } else {
+            const matched = findIn(final, entry.id, entry.title);
+            if (matched) {
+              final.set(matched.id, {
+                ...matched,
+                progress: capInflatedStats(mergeProgress(matched.progress, entry.progress)),
+              });
+            } else if (final.size === 0) {
+              orphan = capInflatedStats(mergeProgress(orphan ?? emptyProgress(), entry.progress));
+            }
+          }
+        }
+      }
+
+      // 决定当前题库：合并不动本机当前库；覆盖以备份的当前库为准，进度-only 时留在本机当前库
+      let nextActive: string | null = null;
+      if (final.size > 0) {
+        const preferred = backup.activeBankId;
+        if (mode === 'merge') {
+          nextActive =
+            (localActiveId && final.has(localActiveId) ? localActiveId : null) ??
+            (preferred && final.has(preferred) ? preferred : null) ??
+            (final.keys().next().value as string | undefined) ??
+            null;
+        } else if (hasBankData) {
+          nextActive =
+            (preferred && final.has(preferred) ? preferred : null) ??
+            (final.keys().next().value as string | undefined) ??
+            null;
+        } else {
+          nextActive =
+            (localActiveId && final.has(localActiveId) ? localActiveId : null) ??
+            (preferred && final.has(preferred) ? preferred : null) ??
+            (final.keys().next().value as string | undefined) ??
+            null;
+        }
+      }
+
+      // 计算当前库的索引/清洗会话；其它库保持各自进度
+      let activeData: BankData | null = null;
+      let activeIndex: BankIndex | null = null;
+      let activeProgress: Progress | null = null;
+      let activeSession: Session | null = null;
+      if (nextActive) {
+        const activeBank = final.get(nextActive);
+        if (activeBank) {
+          const made = makeBankIndex(activeBank.data, activeBank.progress);
+          activeData = activeBank.data;
+          activeIndex = made.index;
+          activeProgress = made.progress;
+          activeSession = made.session;
+          final.set(nextActive, { ...activeBank, progress: activeProgress });
+          orphan = null;
+        } else {
+          nextActive = null;
+        }
+      }
+
+      // 本机有、备份里没有的题库在「覆盖」时才删除；合并保留
+      for (const id of local.keys()) {
+        if (!final.has(id)) removeBankStorage(id);
+      }
+      // 先把最终题库与进度落盘，再改目录；任何一本写不进去也不影响其它库
+      const summaries: BankSummary[] = [];
+      for (const [id, bank] of final) {
+        const progress = id === nextActive && activeProgress ? activeProgress : capInflatedStats(bank.progress);
+        writeBankData(id, bank.data);
+        writeBankProgress(id, progress);
+        summaries.push(summarizeBank(id, bank.data, bank.createdAt));
+      }
+
+      if (nextActive && activeData && activeIndex && activeProgress) {
+        writeJson(BANK_KEY, activeData);
+        writeJson(PROGRESS_KEY, activeProgress);
+        writeLibraryIndex({ version: 1, activeBankId: nextActive, banks: summaries });
+        set({
+          banks: summaries,
+          activeBankId: nextActive,
+          index: activeIndex,
+          importError: null,
+          progress: activeProgress,
+          session: activeSession,
+          ...blankQuestionUi(),
+        });
+        if (activeSession) loadCurrent(activeSession, activeIndex);
+      } else {
+        const finalOrphan = orphan ? capInflatedStats(orphan) : emptyProgress();
+        removeKey(BANK_KEY);
+        writeJson(PROGRESS_KEY, finalOrphan);
+        writeLibraryIndex({ version: 1, activeBankId: null, banks: summaries });
+        set({
+          banks: summaries,
+          activeBankId: null,
+          index: null,
+          importError: null,
+          progress: finalOrphan,
+          session: finalOrphan.session,
+          ...blankQuestionUi(),
+        });
+      }
+
+      const finalProgress = [...final.values()].map((b) => b.progress);
+      if (final.size === 0) finalProgress.push(orphan ?? emptyProgress());
+      const stats = finalProgress.reduce(
+        (acc, p) => ({
+          records: acc.records + Object.keys(p.records ?? {}).length,
+          stars: acc.stars + (p.stars?.length ?? 0),
+          finishedSessions: acc.finishedSessions + (p.finishedSessions ?? 0),
+        }),
+        { records: 0, stars: 0, finishedSessions: 0 },
       );
-
-      // 先落题库：进度里的题 id 要能对上题，不然恢复出来是「已答 300 题但一道也打不开」
-      let bankImported = false;
-      let index = get().index;
-      let data = index?.data ?? null;
-      if (backup.bank) {
-        data = validateBank(backup.bank);
-        writeJson(BANK_KEY, data);
-        bankImported = true;
-      }
-      // 重点调整跟着进度走：换 / 恢复题库后按新的 overrides 重算重点题
-      if (data) {
-        index = indexBank(data, progress.keyOverrides);
-        set({ index, importError: null });
-      }
-
-      // 备份里的会话可能指向题库里没有的题：先清洗，别让「接着刷」卡在一道不存在的题上
-      const session = sanitizeSession(progress.session, index);
-      const repaired = session === progress.session ? progress : { ...progress, session };
-
-      writeJson(PROGRESS_KEY, repaired);
-      set({
-        progress: repaired,
-        session,
-        current: null,
-        picked: [],
-        fillInputs: [],
-        essayInput: '',
-        essayVerdict: null,
-        submitted: false,
-        lastCorrect: null,
-        awaitingSelfAssess: false,
-      });
-      if (index && session) loadCurrent(session, index);
-
-      const stats = summarizeProgress(progress, index?.questions.length ?? 0);
       return {
         mode,
         bankImported,
-        questionCount: stats.questionCount,
-        records: stats.answered,
+        questionCount: summaries.reduce((n, b) => n + b.questionCount, 0),
+        records: stats.records,
         stars: stats.stars,
         finishedSessions: stats.finishedSessions,
-        sessionResumed: Boolean(session) && session === backup.progress.session,
+        sessionResumed: Boolean(activeSession) && activeSession === backup.progress.session,
       };
     },
 
     clearBank: () => {
-      try {
-        localStorage.removeItem(BANK_KEY);
-        localStorage.removeItem(PROGRESS_KEY);
-      } catch {
-        /* ignore */
-      }
+      clearAllBankStorage();
       set({
         index: null,
+        importError: null,
+        banks: [],
+        activeBankId: null,
         progress: emptyProgress(),
         session: null,
-        current: null,
-        essayInput: '',
-        essayVerdict: null,
-        importError: null,
+        ...blankQuestionUi(),
       });
     },
 
@@ -675,12 +1107,16 @@ export const useQuiz = create<QuizState>((set, get) => {
       if (key === null || key === base) delete overrides[questionId];
       else overrides[questionId] = key;
       const progress = { ...get().progress, keyOverrides: overrides };
+      const activeId = get().activeBankId;
+      if (activeId) writeBankProgress(activeId, progress);
       writeJson(PROGRESS_KEY, progress);
       set({ progress, index: withKeyOverrides(index, overrides) });
     },
 
     resetAll: () => {
       const progress = emptyProgress();
+      const activeId = get().activeBankId;
+      if (activeId) writeBankProgress(activeId, progress);
       writeJson(PROGRESS_KEY, progress);
       set({ progress, session: null, current: null });
     },

@@ -17,6 +17,7 @@ function kb(bytes: number): string {
  */
 export function BackupPanel() {
   const index = useQuiz((s) => s.index);
+  const banks = useQuiz((s) => s.banks);
   const progress = useQuiz((s) => s.progress);
   const exportBackupText = useQuiz((s) => s.exportBackupText);
   const importBackup = useQuiz((s) => s.importBackup);
@@ -35,12 +36,15 @@ export function BackupPanel() {
     [progress, index],
   );
 
-  // 体积按字节算（中文一个字三字节，用字符数会报小一半）
-  const bankBytes = useMemo(
-    () => (index ? new Blob([JSON.stringify(index.data)]).size : 0),
-    [index],
+  // 体积按字节算（中文一个字三字节，用字符数会报小一半）；多题库时按实际导出的整包算
+  const includeBankBytes = useMemo(
+    () => new Blob([exportBackupText({ includeBank: true })]).size,
+    [exportBackupText, banks, index, progress],
   );
-  const progressBytes = useMemo(() => new Blob([JSON.stringify(progress)]).size, [progress]);
+  const progressOnlyBytes = useMemo(
+    () => new Blob([exportBackupText({ includeBank: false })]).size,
+    [exportBackupText, banks, index, progress],
+  );
 
   const doExport = () => {
     try {
@@ -75,8 +79,8 @@ export function BackupPanel() {
       <h2 className={styles.title}>备份与恢复</h2>
       <p className={styles.lead}>
         答题记录、错题、收藏、完成轮次、没刷完的那一轮全都存在<b>这台设备的浏览器</b>里。
-        换设备、清缓存、重装之前导出一次，到新设备选「导入备份」就能接着刷。
-        文件不经过任何服务器。
+        多题库（实验）下会连所有题库和各自进度一起打包；换设备、清缓存、重装之前导出一次，
+        到新设备选「导入备份」就能接着刷。文件不经过任何服务器。
       </p>
 
       <div className={styles.stats}>
@@ -92,7 +96,10 @@ export function BackupPanel() {
         <span>
           完成 <strong>{stats.finishedSessions}</strong> 轮
         </span>
-        <span>题库 {index ? `${index.questions.length} 题` : '未导入'}</span>
+        <span>
+          题库 {index ? `${index.questions.length} 题` : '未导入'}
+          {banks.length > 1 ? ` · 共 ${banks.length} 本` : ''}
+        </span>
       </div>
 
       <div className={styles.row}>
@@ -102,10 +109,10 @@ export function BackupPanel() {
             checked={includeBank}
             onChange={(e) => setIncludeBank(e.target.checked)}
           />
-          连题库一起打包
+          连全部题库一起打包
           <small>
-            {index
-              ? `约 ${kb(bankBytes + progressBytes)}；不勾则只导出答题情况（约 ${kb(progressBytes)}）`
+            {banks.length > 0
+              ? `共 ${banks.length} 本题库；约 ${kb(includeBankBytes)}；不勾则只导出答题情况（约 ${kb(progressOnlyBytes)}）`
               : '本机还没有题库，只能导出答题情况'}
           </small>
         </label>
@@ -184,7 +191,7 @@ export function BackupPanel() {
         <p className={styles.ok}>
           已{imported.mode === 'replace' ? '覆盖' : '合并'}：<b>{imported.records}</b> 道题有记录、
           <b>{imported.stars}</b> 个收藏、完成 <b>{imported.finishedSessions}</b> 轮
-          {imported.bankImported ? `，题库已换成 ${imported.questionCount} 题` : ''}
+          {imported.bankImported ? `，题库数据已更新（共 ${imported.questionCount} 题）` : ''}
           {imported.sessionResumed ? '，没刷完的那一轮也接上了' : ''}。
         </p>
       )}

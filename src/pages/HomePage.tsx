@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { BankSwitcher } from '../components/BankSwitcher';
 import { ExamSetup } from '../components/ExamSetup';
 import { ImportPanel } from '../components/ImportPanel';
 import { needsReview } from '../core/review';
@@ -79,6 +80,8 @@ export function HomePage() {
           <span className={styles.pill}>{topicTotal} 个考点</span>
         </div>
       </section>
+
+      <BankSwitcher />
 
       {resume && (
         <section className={styles.resume}>

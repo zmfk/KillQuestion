@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { backupBankHeadings } from '../core/backup';
 import type { BackupImportSummary } from '../core/backup';
 import { createCloudProvider } from '../cloud';
 import type { CloudProvider, CloudSnapshot, CloudUser } from '../cloud/types';
@@ -86,8 +87,38 @@ let applyingRemote = false;
 let loginSyncUser: string | null = null;
 
 function hasLocalData(): boolean {
-  const { index, progress } = useQuiz.getState();
-  return Boolean(index?.data) || Object.keys(progress.records ?? {}).length > 0 || (progress.stars?.length ?? 0) > 0;
+  const { index, progress, banks } = useQuiz.getState();
+  return (
+    banks.length > 0 ||
+    Boolean(index?.data) ||
+    Object.keys(progress.records ?? {}).length > 0 ||
+    (progress.stars?.length ?? 0) > 0
+  );
+}
+
+/** 云同步冲突：同 id 的题库标题不同（旧版单题库的兜底也按标题比一次） */
+function hasBankConflict(remoteTitles: Array<{ id?: string; title: string }>): boolean {
+  const state = useQuiz.getState();
+  const localTitles: Array<{ id?: string; title: string }> =
+    state.banks.length > 0
+      ? state.banks.map((b) => ({ id: b.id, title: b.title }))
+      : state.index
+        ? [{ title: state.index.data.meta?.title?.trim() || '未命名题库' }]
+        : [];
+  if (localTitles.length === 0 || remoteTitles.length === 0) return false;
+  const norm = (text: string) => text.trim().toLowerCase();
+  const sameIdDiffTitle = localTitles.some((l) =>
+    remoteTitles.some((r) => l.id && r.id && l.id === r.id && norm(l.title) !== norm(r.title)),
+  );
+  if (sameIdDiffTitle) return true;
+  // 旧版 mock/旧快照没有 id：保持原来的「单题库标题不同就停下来」行为
+  const remoteHasId = remoteTitles.some((r) => r.id);
+  return (
+    !remoteHasId &&
+    localTitles.length === 1 &&
+    remoteTitles.length === 1 &&
+    norm(localTitles[0].title) !== norm(remoteTitles[0].title)
+  );
 }
 
 function clearAutoTimer(): void {
@@ -269,10 +300,9 @@ export const useCloud = create<CloudState>((set, get) => ({
         return;
       }
 
-      // 本机和云端都有数据：题库不同就停下来让用户选，避免直接覆盖
-      const localBank = useQuiz.getState().index?.data;
+      // 本机和云端都有数据：同一 id 的题库标题不一致就停下来让用户选，避免直接覆盖
       const remoteBackup = snapshotSummary(remote);
-      if (localBank && remoteBackup.bank && localBank.meta?.title !== remoteBackup.bank.meta?.title) {
+      if (hasBankConflict(backupBankHeadings(remoteBackup))) {
         set({
           busy: false,
           notice: '云端题库和本机题库不同，已跳过自动合并；请手动选择“合并”或“覆盖”。',

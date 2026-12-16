@@ -1,6 +1,6 @@
 import { gzipSync, gunzipSync, strFromU8, strToU8 } from 'fflate';
-import { buildBackup } from '../core/backup';
-import type { BackupFile, BackupImportSummary } from '../core/backup';
+import { parseBackupText } from '../core/backup';
+import type { BackupImportSummary, ParsedBackup } from '../core/backup';
 import { useQuiz } from '../store/quiz';
 import { CloudError } from './types';
 import type { CloudSnapshot } from './types';
@@ -45,12 +45,11 @@ export function deviceLabel(): string {
   return /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? '手机' : '电脑';
 }
 
-/** 从当前本地状态打一份云快照。题库和答题记录一起带，换设备才能直接恢复。 */
+/** 从当前本地状态打一份云快照。多题库（实验）后快照里带全部题库及各自进度 */
 export function createLocalSnapshot(now = Date.now()): CloudSnapshot {
-  const { index, progress } = useQuiz.getState();
-  const backup = buildBackup(index?.data ?? null, progress, true);
+  const text = useQuiz.getState().exportBackupText({ includeBank: true });
   return {
-    payload: encodeSnapshotPayload(JSON.stringify(backup)),
+    payload: encodeSnapshotPayload(text),
     updatedAt: now,
     device: deviceLabel(),
   };
@@ -68,10 +67,7 @@ export function applyCloudSnapshot(
   return useQuiz.getState().importBackup(decodeCloudSnapshot(snapshot), { mode });
 }
 
-export function snapshotSummary(snapshot: CloudSnapshot): BackupFile {
-  const parsed = JSON.parse(decodeCloudSnapshot(snapshot)) as BackupFile;
-  if (!parsed || parsed.app !== 'killquestion' || parsed.kind !== 'backup') {
-    throw new CloudError('云备份不是 KillQuestion 备份文件');
-  }
-  return parsed;
+export function snapshotSummary(snapshot: CloudSnapshot): ParsedBackup {
+  const text = decodeCloudSnapshot(snapshot);
+  return parseBackupText(text);
 }

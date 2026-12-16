@@ -132,3 +132,21 @@ export interface Progress {
   finishedSessions: number;
   lastStudyAt: number | null;
 }
+
+/** 多题库：侧栏/题库管理只需要摘要，完整题目数据在各自的存储键里 */
+export interface BankSummary {
+  id: string;
+  title: string;
+  questionCount: number;
+  topicCount: number;
+  createdAt: number;
+}
+
+/** 一份备份里的单题库数据。data 为 null 表示只备份了答题记录 */
+export interface BankBackupEntry {
+  id: string;
+  title: string;
+  data: BankData | null;
+  progress: Progress;
+  createdAt: number;
+}

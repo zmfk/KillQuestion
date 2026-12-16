@@ -5,7 +5,7 @@
 题目来自校内复习手册与划重点页，属于原始资料的版权方。把题目打进构建产物等于随代码公开发布，所以：
 
 - `src/` 里没有任何题目字面量，构建产出 `dist/` 干净；
-- 应用启动时从本机文件导入题库，存 `localStorage`，键名 `killquestion.bank.v1`；
+- 应用启动时从本机文件导入题库，存 `localStorage`；单题库时代的键是 `killquestion.bank.v1`，多题库（实验）后改存 `killquestion.library.*`，旧键保留为当前题库镜像；
 - `input/`（PDF 与全文）与 `data/`（解析中间产物）都在 `.gitignore`。
 
 代价是首次使用多一步导入，换来的是仓库可以公开、网站托管在 Pages 上也不涉及分发题目。
@@ -19,6 +19,16 @@
 ```ts
 { records: { [questionId]: { right, wrong, lastAt } }, stars: [], session: {...}, finishedSessions, lastStudyAt }
 ```
+
+## 多题库（实验）：目录 + 分库键 + 旧键镜像
+
+一个账号原来只能有一本题库。改成多题库时考虑过「把全部题库塞进一个对象」和「云端改成每库一行」，最后选了一个实验性方案：
+
+- **不塞进一个大对象**：几百道题 × 多本书，每次答题都重写全部题库会拖慢 localStorage；现在目录（`killquestion.library.v1`）很小，题目与进度按 `library.bank.v1.<id>` / `library.progress.v1.<id>` 分开，答题只写当前库进度；
+- **页面无感**：当前库仍映射成 store 里的 `index` / `progress`，刷题、判分、背题等页面不用改；切库就是换加载那份数据；
+- **旧键保留做镜像**：`killquestion.bank.v1` / `progress.v1` 继续同步当前题库。第一次启动把旧数据迁成 `id=default` 的库，之后立刻降级回旧版本至少还能看到当前题库；
+- **云端不改表**：`kq_snapshots` 仍是一个用户一行，payload 用备份 v2 装下所有题库（`banks` + `activeBankId`），旧的 `progress` / `bank` 字段镜像当前库，旧客户端能读当前库。合并按 id 对齐，id 对不上按标题，同 id 但标题不同就停下让用户选手动合并/覆盖；
+- **保留实验性**：没有改 IndexedDB，也没有在 Supabase 建每库一行；代价是 localStorage 容量、LeanCloud 120KB 单对象上限会先撞到。完整限制见 [`multi-bank.md`](multi-bank.md)。
 
 ## 判分口径
 
@@ -134,7 +144,7 @@
 
 数据只在本机 `localStorage` 里，换设备就没了，所以给一条搬家通道（`src/core/backup.ts`）：
 
-- 备份就是一个普通 JSON：`{ app, kind, version, exportedAt, stats, progress, bank? }`。题库是可选的，只搬记录时体积几 KB；
+- 备份是一个普通 JSON：旧版 v1 `{ app, kind, version, exportedAt, stats, progress, bank? }`；多题库（实验）后 v2 多 `banks: [{ id, title, data, progress, createdAt }]` 与 `activeBankId`，`progress` / `bank` 仍镜像当前库。题库是可选的，只搬记录时体积几 KB；旧 v1 备份仍能读；
 - 解析容错的方向是「能救多少救多少」：`normalizeProgress` 丢掉结构坏的单条记录，而不是整份拒绝——备份里一条脏数据不该让 300 条记录全都导不进去；但**题库**必须通过 `validateBank`，题库错了整份导入不生效（否则会得到一份「记录对不上题」的假数据）；
 - 导入分两种口径，界面上写清楚区别：**合并**（同一题次数取较大值、收藏取并集、完成轮次取较大值、进行中的一轮以本机为准）与**覆盖**（完全以备份为准）；
 - 合并是**对比**而不是累加：两份进度通常覆盖同一段学习历史，相加会让每次同步都翻倍（云端自动同步每登录一次就把次数乘 2）。代价是两台设备各自独立多答的几次只保留多的一边，错题状态不受影响（只看 `lastCorrect`）；

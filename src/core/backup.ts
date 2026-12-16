@@ -7,11 +7,23 @@
  * 这里只做纯数据：不碰 DOM、不读写 localStorage，由 store 决定写到哪、页面决定怎么下载。
  */
 import { readPlan } from './examPlan';
-import type { BankData, KeyOverrides, Progress, QuestionRecord, Session } from '../types';
+import type {
+  BankBackupEntry,
+  BankData,
+  KeyOverrides,
+  Progress,
+  QuestionRecord,
+  Session,
+} from '../types';
 
 export const BACKUP_APP = 'killquestion';
 export const BACKUP_KIND = 'backup';
+/** 旧版只装一本题库的备份格式 */
 export const BACKUP_VERSION = 1;
+/** 多题库备份格式：多一个 `banks` 数组，旧字段保留给旧客户端读当前题库 */
+export const LIBRARY_BACKUP_VERSION = 2;
+export const LEGACY_BANK_ID = 'default';
+const LEGACY_BANK_TITLE = '备份题库';
 
 /** 备份里会给页面看的摘要，省得导入后还要自己数 */
 export interface BackupStats {
@@ -33,6 +45,17 @@ export interface BackupFile {
   progress: Progress;
   /** 不带题库时为 null：只搬家答题情况，题库在另一台设备上自己导入 */
   bank: BankData | null;
+  /** v2：全部题库。旧备份没有这个字段 */
+  banks?: BankBackupEntry[];
+  /** v2：备份时的当前题库 id */
+  activeBankId?: string | null;
+}
+
+/** 解析后的备份总是带 banks 数组；legacy=true 表示来自单题库旧格式 */
+export interface ParsedBackup extends BackupFile {
+  banks: BankBackupEntry[];
+  activeBankId: string | null;
+  legacy: boolean;
 }
 
 /** 导入完成后的回执，页面直接照着显示 */
@@ -90,6 +113,41 @@ export function buildBackup(
     stats: summarizeProgress(progress, withBank?.questions?.length ?? 0),
     progress,
     bank: withBank,
+  };
+}
+
+/**
+ * 多题库备份。legacy 字段（progress / bank）镜像当前题库，旧版 KillQuestion 读到它
+ * 仍能看到当前题库；新版本读 `banks` 拿到全部题库和各自进度。
+ */
+export function buildLibraryBackup(
+  banks: BankBackupEntry[],
+  activeBankId: string | null,
+  includeBank: boolean,
+  now: Date = new Date(),
+): BackupFile {
+  const included = banks.map((entry) => ({
+    ...entry,
+    title: entry.title.trim() || entry.data?.meta?.title?.trim() || LEGACY_BANK_TITLE,
+    data: includeBank ? entry.data : null,
+  }));
+  const activeId =
+    activeBankId && included.some((b) => b.id === activeBankId)
+      ? activeBankId
+      : (included[0]?.id ?? null);
+  const active = included.find((b) => b.id === activeId) ?? null;
+  const progress = active?.progress ?? normalizeProgress({});
+  const bank = active?.data ?? null;
+  return {
+    app: BACKUP_APP,
+    kind: BACKUP_KIND,
+    version: LIBRARY_BACKUP_VERSION,
+    exportedAt: now.toISOString(),
+    stats: summarizeProgress(progress, bank?.questions?.length ?? 0),
+    progress,
+    bank,
+    banks: included,
+    activeBankId: activeId,
   };
 }
 
@@ -189,13 +247,37 @@ export function normalizeProgress(raw: unknown): Progress {
   };
 }
 
+function asBankData(value: unknown): BankData | null {
+  return isRecord(value) && Array.isArray(value.questions)
+    ? (value as unknown as BankData)
+    : null;
+}
+
+function normalizeBankEntry(raw: unknown, index: number): BankBackupEntry | null {
+  if (!isRecord(raw)) return null;
+  const data = asBankData(raw.data);
+  const progress = normalizeProgress(isRecord(raw.progress) ? raw.progress : {});
+  const title =
+    typeof raw.title === 'string' && raw.title.trim()
+      ? raw.title.trim()
+      : data?.meta?.title?.trim() || LEGACY_BANK_TITLE;
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `bank_${index + 1}`,
+    title,
+    data,
+    progress,
+    createdAt: Number(raw.createdAt) || 0,
+  };
+}
+
 /**
  * 解析备份文本。
  *
- * 认两种输入：带 `app/kind` 头的正式备份，以及裸的 `{ records, stars }` 进度对象
- * （早期版本有可能手工存过这种）。其余一律抛错，错误信息直接给用户看。
+ * 认三种输入：带 `banks` 的多题库备份、旧的单题库备份（`bank` + `progress`）、
+ * 以及裸的 `{ records, stars }` 进度对象（早期版本有可能手工存过这种）。
+ * 其余一律抛错，错误信息直接给用户看。
  */
-export function parseBackupText(text: string): BackupFile {
+export function parseBackupText(text: string): ParsedBackup {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -206,16 +288,49 @@ export function parseBackupText(text: string): BackupFile {
   if (typeof raw.app === 'string' && raw.app !== BACKUP_APP) {
     throw new Error(`这份文件来自「${raw.app}」，不是 KillQuestion 的备份`);
   }
-  const hasProgress = isRecord(raw.progress) || isRecord(raw.records);
+  const rawBanks = raw.banks;
+  const hasBanks = Array.isArray(rawBanks) && rawBanks.length > 0;
+  const hasProgress = isRecord(raw.progress) || isRecord(raw.records) || hasBanks;
   if (!hasProgress) throw new Error('备份里没有找到答题记录（progress / records）');
 
-  const progressRaw = isRecord(raw.progress) ? raw.progress : raw;
-  const progress = normalizeProgress(progressRaw);
-  const bank =
-    isRecord(raw.bank) && Array.isArray(raw.bank.questions)
-      ? (raw.bank as unknown as BankData)
-      : null;
+  if (Array.isArray(rawBanks) && rawBanks.length > 0) {
+    const banks: BankBackupEntry[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < rawBanks.length; i += 1) {
+      const entry = normalizeBankEntry(rawBanks[i], i);
+      if (!entry || seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      banks.push(entry);
+    }
+    if (banks.length === 0) throw new Error('备份里的题库列表是空的');
+    const activeId =
+      typeof raw.activeBankId === 'string' && banks.some((b) => b.id === raw.activeBankId)
+        ? raw.activeBankId
+        : banks[0].id;
+    const active = banks.find((b) => b.id === activeId) ?? banks[0];
+    return {
+      app: BACKUP_APP,
+      kind: BACKUP_KIND,
+      version: Number(raw.version) || LIBRARY_BACKUP_VERSION,
+      exportedAt: typeof raw.exportedAt === 'string' ? raw.exportedAt : '',
+      stats: summarizeProgress(active.progress, active.data?.questions?.length ?? 0),
+      progress: active.progress,
+      bank: active.data,
+      banks,
+      activeBankId: activeId,
+      legacy: false,
+    };
+  }
 
+  const progress = normalizeProgress(isRecord(raw.progress) ? raw.progress : raw);
+  const bank = asBankData(raw.bank);
+  const entry: BankBackupEntry = {
+    id: LEGACY_BANK_ID,
+    title: bank?.meta?.title?.trim() || LEGACY_BANK_TITLE,
+    data: bank,
+    progress,
+    createdAt: 0,
+  };
   return {
     app: BACKUP_APP,
     kind: BACKUP_KIND,
@@ -224,7 +339,26 @@ export function parseBackupText(text: string): BackupFile {
     stats: summarizeProgress(progress, bank?.questions?.length ?? 0),
     progress,
     bank,
+    banks: [entry],
+    activeBankId: bank ? LEGACY_BANK_ID : null,
+    legacy: true,
   };
+}
+
+/** 给云同步的冲突检查用：取出备份涉及哪些题库（id + 标题） */
+export function backupBankHeadings(
+  backup: Pick<BackupFile, 'banks' | 'bank'>,
+): Array<{ id?: string; title: string }> {
+  if (backup.banks && backup.banks.length > 0) {
+    return backup.banks.map((b) => ({
+      id: b.id,
+      title: b.title.trim() || b.data?.meta?.title?.trim() || LEGACY_BANK_TITLE,
+    }));
+  }
+  if (backup.bank) {
+    return [{ title: backup.bank.meta?.title?.trim() || LEGACY_BANK_TITLE }];
+  }
+  return [];
 }
 
 /**
