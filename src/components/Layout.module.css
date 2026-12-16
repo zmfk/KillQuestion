@@ -70,6 +70,7 @@
   border-radius: 8px;
   color: var(--muted);
   font-size: 14px;
+  white-space: nowrap;
 }
 
 .navItem:hover {
@@ -133,8 +134,11 @@
     margin-left: 0;
     justify-content: space-between;
   }
+  /* 管理员会多一项「发号」：窄屏 7 项时别把两个汉字折成两行，横内边距要让位 */
   .navItem {
-    flex: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 2px;
     text-align: center;
   }
   .themeBtn {
