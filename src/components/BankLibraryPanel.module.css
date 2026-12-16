@@ -99,6 +99,29 @@
   flex-shrink: 0;
 }
 
+.renameInput {
+  width: 100%;
+  max-width: 340px;
+  padding: 8px 10px;
+  font-size: 16px;
+}
+
+.info .confirmText {
+  color: var(--wrong);
+  line-height: 1.5;
+}
+
+.dangerBtn {
+  color: var(--wrong);
+  border-color: color-mix(in srgb, var(--wrong) 45%, var(--line));
+}
+
+.dangerBtn:hover:not(:disabled) {
+  border-color: var(--wrong);
+  color: var(--wrong);
+  background: var(--wrong-soft);
+}
+
 @media (max-width: 560px) {
   .wrap {
     padding: 15px;

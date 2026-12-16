@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -69,5 +69,62 @@ describe('多题库 UI', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '切换' }));
     expect(useQuiz.getState().activeBankId).toBe(idA);
+  });
+
+  it('改名在面板里行内编辑：输入框带原名，保存后更新且不弹 window.prompt', async () => {
+    useQuiz.getState().importBankData(bank('题库甲'));
+    const promptSpy = vi.spyOn(window, 'prompt');
+    render(<BankLibraryPanel />);
+
+    await userEvent.click(screen.getByRole('button', { name: '改名' }));
+    const input = screen.getByLabelText('题库名称') as HTMLInputElement;
+    expect(input.value).toBe('题库甲');
+    expect(promptSpy).not.toHaveBeenCalled();
+
+    await userEvent.clear(input);
+    expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.type(input, '新题库名');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(useQuiz.getState().banks[0].title).toBe('新题库名');
+    expect(screen.queryByLabelText('题库名称')).toBeNull();
+    promptSpy.mockRestore();
+  });
+
+  it('改名时 Enter 保存、Escape 取消', async () => {
+    useQuiz.getState().importBankData(bank('题库甲'));
+    render(<BankLibraryPanel />);
+
+    await userEvent.click(screen.getByRole('button', { name: '改名' }));
+    let input = screen.getByLabelText('题库名称');
+    await userEvent.clear(input);
+    await userEvent.type(input, '改了一半{Escape}');
+    expect(useQuiz.getState().banks[0].title).toBe('题库甲');
+    expect(screen.queryByLabelText('题库名称')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: '改名' }));
+    input = screen.getByLabelText('题库名称');
+    await userEvent.clear(input);
+    await userEvent.type(input, '回车改名{Enter}');
+    expect(useQuiz.getState().banks[0].title).toBe('回车改名');
+  });
+
+  it('删除在面板里行内确认：取消不删，确认后删掉且不弹 window.confirm', async () => {
+    useQuiz.getState().importBankData(bank('题库甲'));
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    render(<BankLibraryPanel />);
+
+    await userEvent.click(screen.getByRole('button', { name: '删除' }));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '确认删除' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(useQuiz.getState().banks).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole('button', { name: '删除' }));
+    await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
+    expect(useQuiz.getState().banks).toHaveLength(0);
+    expect(screen.getByText(/还没有题库/)).toBeTruthy();
+    confirmSpy.mockRestore();
   });
 });
